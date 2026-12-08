@@ -96,6 +96,19 @@ it was still improving at its last epoch, and its uncased tokenizer mangles `C#`
 the better PoC choice: it is 9× cheaper to train, needs no GPU, and is explainable. The full analysis and DL
 improvement ideas (longer training, per-tag thresholds, code-aware model, ML+DL ensemble) are in section 9 of the notebook.
 
+## Trained models
+
+The trained models are too large for the repository (DistilBERT weights: 268 MB). They are published as
+[`models.zip` in the `models-v1` release](https://github.com/lrondal/poc-nlp/releases/tag/models-v1). Unzip it at the repository root:
+
+| Folder | Content | Reload with |
+|---|---|---|
+| `models/tfidf_logreg_tag_predictor/` | `model.joblib` (TF-IDF + LogReg pipeline) | `joblib.load(...)` |
+| `models/distilbert_tag_predictor/` | best-epoch weights + tokenizer | `AutoModelForSequenceClassification.from_pretrained(...)` |
+
+Each folder has a `tagging_config.json` with the kept tags, the decision threshold and the test results.
+The notebook regenerates both folders (and downloads `models.zip` on Colab).
+
 ## Data
 
 Stack Overflow content is licensed under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/) by Stack Exchange, Inc. and its contributors.
