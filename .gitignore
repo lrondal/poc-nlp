@@ -9,6 +9,7 @@ __pycache__/
 
 # Model artefacts (session-only in this PoC)
 models/
+models.zip
 *.pt
 *.bin
 *.safetensors
