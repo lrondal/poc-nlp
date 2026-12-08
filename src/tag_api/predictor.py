@@ -1,0 +1,74 @@
+"""Load the DL model saved by the notebook and turn titles into predicted tags.
+
+No training data is needed: the kept tags, the decision threshold and the max length
+all come from the model folder's `tagging_config.json`.
+"""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+MAX_PREDICTED_TAGS = 5  # same cap as `top_tags` in the notebook
+INFERENCE_BATCH_SIZE = 32  # same as training in the notebook
+MODELS_RELEASE_URL = "https://github.com/lrondal/poc-nlp/releases/tag/models-v1"
+
+
+@dataclass(frozen=True)
+class ScoredTag:
+    tag: str
+    score: float
+
+
+def select_tags(
+    scores: np.ndarray, kept_tags: list[str], threshold: float, k: int = MAX_PREDICTED_TAGS
+) -> list[ScoredTag]:
+    """Decision rule of the notebook: the top-k tags whose tag score reaches the threshold, at least the best one."""
+    order = np.argsort(-scores)[:k]
+    chosen = [i for i in order if scores[i] >= threshold] or [order[0]]
+    return [ScoredTag(kept_tags[i], round(float(scores[i]), 3)) for i in chosen]
+
+
+class ModelNotFoundError(RuntimeError):
+    pass
+
+
+class TagPredictor:
+    def __init__(self, model_dir: Path):
+        config_path = model_dir / "tagging_config.json"
+        if not config_path.is_file():
+            raise ModelNotFoundError(
+                f"No DL model found in '{model_dir}'. Download models.zip from {MODELS_RELEASE_URL} "
+                "and unzip it at the repository root, or point MODEL_DIR to the model folder."
+            )
+        config = json.loads(config_path.read_text())
+        self.kept_tags: list[str] = config["kept_tags"]
+        self.threshold: float = config["threshold"]
+        self.max_len: int = config["max_len"]
+
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
+        self.model = AutoModelForSequenceClassification.from_pretrained(model_dir).to(self.device).eval()
+
+    @torch.no_grad()
+    def scores(self, titles: list[str]) -> np.ndarray:
+        """Tag scores in [0, 1], one row per title, one column per kept tag."""
+        out = []
+        for start in range(0, len(titles), INFERENCE_BATCH_SIZE):
+            enc = self.tokenizer(
+                titles[start : start + INFERENCE_BATCH_SIZE],
+                padding=True,
+                truncation=True,
+                max_length=self.max_len,
+                return_tensors="pt",
+            ).to(self.device)
+            logits = self.model(input_ids=enc["input_ids"], attention_mask=enc["attention_mask"]).logits
+            out.append(torch.sigmoid(logits).cpu().numpy())
+        return np.concatenate(out)
+
+    def predict(self, titles: list[str]) -> list[list[ScoredTag]]:
+        """Predicted tags for each title, in the same order."""
+        return [select_tags(row, self.kept_tags, self.threshold) for row in self.scores(titles)]

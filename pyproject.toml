@@ -5,16 +5,31 @@ description = "PoC: predict Stack Overflow tags from post titles (TF-IDF + logis
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.165.2",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pandas>=3.1.2",
+    "python-multipart>=0.0.34",
     "scikit-learn>=1.9.1",
     "torch>=2.15.0",
     "transformers>=5.27.0",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "ipykernel>=7.4.0",
     "jupyterlab>=4.6.7",
+    "pytest>=9.2.0",
 ]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "tag_api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
