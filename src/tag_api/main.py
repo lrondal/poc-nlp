@@ -8,7 +8,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Protocol
 
-from fastapi import FastAPI, HTTPException, Request
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 
 from tag_api.predictor import ScoredTag, TagPredictor
@@ -44,6 +45,23 @@ class PredictionOut(BaseModel):
 
 class BatchOut(BaseModel):
     predictions: list[PredictionOut]
+
+
+def read_titles_csv(file: UploadFile) -> list[str]:
+    """Titles from a UTF-8 CSV with a `title` column, in row order. Other columns are ignored."""
+    try:
+        df = pd.read_csv(file.file, dtype=str, keep_default_na=False, skip_blank_lines=False, encoding="utf-8")
+    except (UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+        raise HTTPException(status_code=422, detail=f"Unreadable CSV file (expected UTF-8): {e}") from e
+    if "title" not in df.columns:
+        raise HTTPException(status_code=422, detail="The CSV file has no 'title' column.")
+    titles = [t.strip() for t in df["title"]]
+    if not titles:
+        raise HTTPException(status_code=422, detail="The CSV file has no rows.")
+    blank_lines = [i + 2 for i, t in enumerate(titles) if not t]  # +2: header line, 1-based numbering
+    if blank_lines:
+        raise HTTPException(status_code=422, detail=f"Empty title on CSV line(s): {blank_lines}.")
+    return titles
 
 
 class HealthOut(BaseModel):
@@ -101,6 +119,11 @@ def create_app(
     def predict_batch(request: Request, body: TitlesIn) -> BatchOut:
         """Predicted tags for several titles, in the same order."""
         return BatchOut(predictions=predict(request, body.titles))
+
+    @app.post("/predict/batch/file")
+    def predict_batch_file(request: Request, file: UploadFile) -> BatchOut:
+        """Predicted tags for the titles of a UTF-8 CSV file with a `title` column, in row order."""
+        return BatchOut(predictions=predict(request, read_titles_csv(file)))
 
     return app
 
