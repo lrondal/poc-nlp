@@ -100,7 +100,7 @@ The full analysis and next DL ideas (per-tag thresholds, code-aware model, ML+DL
 ## Trained models
 
 The trained models are too large for the repository (DistilBERT weights: 268 MB). They are published as
-[`models.zip` in the `models-v1` release](https://github.com/lrondal/poc-nlp/releases/tag/models-v1). Unzip it at the repository root:
+[`models.zip` in the `v1.0.0` release](https://github.com/lrondal/poc-nlp/releases/tag/v1.0.0). Unzip it at the repository root:
 
 | Folder | Content | Reload with |
 |---|---|---|
