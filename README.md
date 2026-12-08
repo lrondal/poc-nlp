@@ -110,6 +110,44 @@ The trained models are too large for the repository (DistilBERT weights: 268 MB)
 Each folder has a `tagging_config.json` with the kept tags, the decision threshold and the test results.
 The notebook regenerates both folders (and downloads `models.zip` on Colab).
 
+## Prediction API
+
+A [FastAPI](https://fastapi.tiangolo.com/) app (`src/tag_api/`) serves the **DL model**. It only needs the trained model
+folder, not the training data. With the dependencies installed (`uv sync`) and `models/` unzipped (see above):
+
+```bash
+uv run uvicorn tag_api.main:app
+```
+
+The model is loaded once at startup; the app refuses to start if it is missing. Interactive docs: <http://localhost:8000/docs>.
+
+| Endpoint | Input | Output |
+|---|---|---|
+| `GET /health` | – | status, number of kept tags, decision threshold, batch limit |
+| `POST /predict` | JSON `{"title": "..."}` | `{"title", "tags": [{"tag", "score"}, ...]}` |
+| `POST /predict/batch` | JSON `{"titles": ["...", ...]}` | `{"predictions": [...]}`, same order as the titles |
+| `POST /predict/batch/file` | UTF-8 CSV file with a `title` column (other columns ignored) | same as `/predict/batch`, same order as the rows |
+
+Predicted tags follow the notebook's decision rule: tags whose score reaches the tuned threshold, at most 5,
+always at least the best one. Empty titles, a CSV without a `title` column or too many titles are rejected with a 422.
+
+Ready-made inputs are in [`examples/`](examples/):
+
+```bash
+curl -X POST localhost:8000/predict -H "Content-Type: application/json" -d @examples/single.json
+curl -X POST localhost:8000/predict/batch -H "Content-Type: application/json" -d @examples/batch.json
+curl -X POST localhost:8000/predict/batch/file -F "file=@examples/titles.csv"
+```
+
+Settings (environment variables):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAX_BATCH_SIZE` | `50` | max titles per batch request (JSON or CSV) |
+| `MODEL_DIR` | `models/distilbert_tag_predictor` | folder of the trained DL model |
+
+Tests (`uv run pytest`) use a fake model, plus one test on the real model that is skipped when `models/` is absent.
+
 ## Data
 
 Stack Overflow content is licensed under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/) by Stack Exchange, Inc. and its contributors.
