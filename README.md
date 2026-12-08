@@ -87,14 +87,15 @@ Test set (410 posts), Colab run with a T4 GPU:
 
 | Model | micro-F1 | macro-F1 | P@1 | R@3 | Training time |
 |---|---|---|---|---|---|
-| ML model (TF-IDF + LogReg) | 0.532 | **0.427** | 0.627 | **0.665** | 37 s (CPU) |
-| DL model (DistilBERT) | **0.538** | 0.377 | **0.656** | 0.654 | 342 s (GPU) |
+| ML model (TF-IDF + LogReg) | 0.532 | 0.427 | 0.627 | 0.665 | 58 s (CPU, incl. `C` search) |
+| DL model (DistilBERT) | **0.551** | **0.495** | **0.649** | **0.671** | 523 s (GPU, best epoch 27, early stop at 32) |
 
-**Conclusion.** The two models tie on frequent tags: the micro-F1 and P@1 gaps are within the noise of a 410-post test set.
-The ML model is better on rare tags (macro-F1) and readily predicts several tags. DistilBERT rarely goes beyond one tag:
-it was still improving at its last epoch, and its uncased tokenizer mangles `C#`/`C++`. At this data size, the ML model is
-the better PoC choice: it is 9× cheaper to train, needs no GPU, and is explainable. The full analysis and DL
-improvement ideas (longer training, per-tag thresholds, code-aware model, ML+DL ensemble) are in section 9 of the notebook.
+**Conclusion.** Trained for up to 40 epochs with early stopping, DistilBERT now beats the ML model on all four metrics.
+The micro-F1 gain (+0.020) is of the order of the noise of a 410-post test set, but the macro-F1 gain (+0.068) shows it is
+clearly better on rare tags, and it now predicts several tags per post. The ML model stays better on symbol-heavy tags
+(`c++`, `css`), which the uncased tokenizer mangles, and is 9× cheaper to train, needs no GPU, is 16× smaller and is
+explainable. Verdict: the DL model if prediction quality is the priority; the ML model as a cheap, explainable baseline.
+The full analysis and next DL ideas (per-tag thresholds, code-aware model, ML+DL ensemble) are in section 9 of the notebook.
 
 ## Trained models
 
