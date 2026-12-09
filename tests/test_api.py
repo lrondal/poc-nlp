@@ -263,3 +263,10 @@ def test_startup_fails_when_the_models_directory_is_missing(models_dir):
     with pytest.raises(RuntimeError, match="v1.0.0"):
         with make_client(models_dir):
             pass
+
+
+def test_unknown_model_is_reported_before_csv_errors(client):
+    files = {"file": ("titles.csv", b"id\n1\n", "text/csv")}
+    response = client.post("/predict/batch/file", params={"model": "nope"}, files=files)
+    assert response.status_code == 422
+    assert "Unknown model" in response.json()["detail"]

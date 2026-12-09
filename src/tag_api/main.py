@@ -33,18 +33,18 @@ class TagOut(BaseModel):
     score: float
 
 
-class TitlePrediction(BaseModel):
+class TitleTags(BaseModel):
     title: str
     tags: list[TagOut]
 
 
-class PredictionOut(TitlePrediction):
+class PredictionOut(TitleTags):
     model: str  # the model that produced the predicted tags
 
 
 class BatchOut(BaseModel):
     model: str  # the model that produced the predicted tags
-    predictions: list[TitlePrediction]
+    predictions: list[TitleTags]
 
 
 def read_titles_csv(file: UploadFile) -> list[str]:
@@ -113,18 +113,17 @@ def create_app(settings: Settings | None = None, loaders: list[ModelLoader] | No
             raise HTTPException(status_code=422, detail=f"Unknown model '{name}'. Available models: {available}.")
         return model
 
-    def predict(request: Request, titles: list[str], model_name: str | None) -> BatchOut:
+    def predict(model: LoadedModel, titles: list[str]) -> BatchOut:
         if len(titles) > settings.max_batch_size:
             raise HTTPException(
                 status_code=422,
                 detail=f"Too many titles: {len(titles)} (max {settings.max_batch_size} per request).",
             )
-        model = choose_model(request, model_name)
         predictions = model.predictor.predict(titles)
         return BatchOut(
             model=model.name,
             predictions=[
-                TitlePrediction(title=title, tags=[TagOut(tag=t.tag, score=t.score) for t in tags])
+                TitleTags(title=title, tags=[TagOut(tag=t.tag, score=t.score) for t in tags])
                 for title, tags in zip(titles, predictions, strict=True)
             ],
         )
@@ -161,18 +160,19 @@ def create_app(settings: Settings | None = None, loaders: list[ModelLoader] | No
     @app.post("/predict")
     def predict_single(request: Request, body: TitleIn, model: ModelChoice = None) -> PredictionOut:
         """Predicted tags for one title."""
-        batch = predict(request, [body.title], model)
+        batch = predict(choose_model(request, model), [body.title])
         return PredictionOut(model=batch.model, **batch.predictions[0].model_dump())
 
     @app.post("/predict/batch")
     def predict_batch(request: Request, body: TitlesIn, model: ModelChoice = None) -> BatchOut:
         """Predicted tags for several titles, in the same order."""
-        return predict(request, body.titles, model)
+        return predict(choose_model(request, model), body.titles)
 
     @app.post("/predict/batch/file")
     def predict_batch_file(request: Request, file: UploadFile, model: ModelChoice = None) -> BatchOut:
         """Predicted tags for the titles of a UTF-8 CSV file with a `title` column, in row order."""
-        return predict(request, read_titles_csv(file), model)
+        chosen = choose_model(request, model)  # an unknown model is reported before any CSV error
+        return predict(chosen, read_titles_csv(file))
 
     return app
 

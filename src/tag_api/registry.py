@@ -4,14 +4,13 @@ Every subfolder of the models directory is a candidate model, named after its fo
 loader whose check accepts the folder builds its predictor. Adding a model family means adding a loader.
 """
 
-import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from tag_api.predictor import MODELS_RELEASE_URL, ScoredTag, SklearnTagPredictor, TagPredictor
+from tag_api.predictor import MODELS_RELEASE_URL, ScoredTag, SklearnTagPredictor, TagPredictor, read_tagging_config
 
 logger = logging.getLogger(__name__)
 
@@ -45,14 +44,12 @@ class NoModelLoadedError(RuntimeError):
 
 
 def _load_folder(folder: Path, loaders: list[ModelLoader]) -> LoadedModel:
-    config_path = folder / "tagging_config.json"
-    if not config_path.is_file():
+    if not (folder / "tagging_config.json").is_file():
         raise ValueError("no tagging_config.json")
     loader = next((loader for loader in loaders if loader.can_load(folder)), None)
     if loader is None:
         raise ValueError("no loader recognises its files")
-    config = json.loads(config_path.read_text())
-    return LoadedModel(name=folder.name, predictor=loader.load(folder), config=config)
+    return LoadedModel(name=folder.name, predictor=loader.load(folder), config=read_tagging_config(folder))
 
 
 def rank(models: list[LoadedModel]) -> list[LoadedModel]:

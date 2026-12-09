@@ -138,7 +138,7 @@ ties are broken by name). An unknown name is rejected with a 422 listing the ava
 model produced the predicted tags.
 
 **Model discovery.** At startup, each subfolder of `MODELS_DIR` is loaded if it has a `tagging_config.json` and its files
-are recognised: `model.joblib` for an ML model (scikit-learn), `config.json` plus weights for a Hugging Face model.
+are recognised: `model.joblib` for an ML model (scikit-learn), `config.json` plus weights for a DL model (Hugging Face).
 Other folders are skipped with a warning in the logs. The app refuses to start if no model at all can be loaded.
 Adding a model version only means adding its folder and restarting.
 
