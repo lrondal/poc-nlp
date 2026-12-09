@@ -1,20 +1,21 @@
-"""Load the DL model saved by the notebook and turn titles into predicted tags.
+"""Load the models saved by the notebook and turn titles into predicted tags.
 
-No training data is needed: the kept tags, the decision threshold and the max length
-all come from the model folder's `tagging_config.json`.
+No training data is needed: the kept tags, the decision threshold (and the DL model's max length)
+all come from the model folder's `tagging_config.json`. Both models apply the same decision rule.
 """
 
 import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import joblib
 import numpy as np
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 MAX_PREDICTED_TAGS = 5  # same cap as `top_tags` in the notebook
 INFERENCE_BATCH_SIZE = 32  # same as training in the notebook
-MODELS_RELEASE_URL = "https://github.com/lrondal/poc-nlp/releases/tag/models-v1"
+MODELS_RELEASE_URL = "https://github.com/lrondal/poc-nlp/releases/tag/v1.0.0"
 
 
 @dataclass(frozen=True)
@@ -32,19 +33,29 @@ def select_tags(
     return [ScoredTag(kept_tags[i], round(float(scores[i]), 3)) for i in chosen]
 
 
-class ModelNotFoundError(RuntimeError):
-    pass
+def read_tagging_config(model_dir: Path) -> dict:
+    return json.loads((model_dir / "tagging_config.json").read_text())
+
+
+class SklearnTagPredictor:
+    """The ML model: a scikit-learn pipeline (TF-IDF + one-vs-rest logistic regression) saved as `model.joblib`."""
+
+    def __init__(self, model_dir: Path):
+        config = read_tagging_config(model_dir)
+        self.kept_tags: list[str] = config["kept_tags"]
+        self.threshold: float = config["threshold"]
+        self.pipeline = joblib.load(model_dir / "model.joblib")
+
+    def predict(self, titles: list[str]) -> list[list[ScoredTag]]:
+        """Predicted tags for each title, in the same order."""
+        return [select_tags(row, self.kept_tags, self.threshold) for row in self.pipeline.predict_proba(titles)]
 
 
 class TagPredictor:
+    """The DL model: a fine-tuned Hugging Face DistilBERT (`config.json` plus weights)."""
+
     def __init__(self, model_dir: Path):
-        config_path = model_dir / "tagging_config.json"
-        if not config_path.is_file():
-            raise ModelNotFoundError(
-                f"No DL model found in '{model_dir}'. Download models.zip from {MODELS_RELEASE_URL} "
-                "and unzip it at the repository root, or point MODEL_DIR to the model folder."
-            )
-        config = json.loads(config_path.read_text())
+        config = read_tagging_config(model_dir)
         self.kept_tags: list[str] = config["kept_tags"]
         self.threshold: float = config["threshold"]
         self.max_len: int = config["max_len"]

@@ -1,28 +1,23 @@
-"""FastAPI app serving the DL model's predicted tags.
+"""FastAPI app serving the predicted tags of every model found in the models directory.
 
 Run with: uv run uvicorn tag_api.main:app
 """
 
-from collections.abc import Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import Annotated, Protocol
+from typing import Annotated
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 
-from tag_api.predictor import ScoredTag, TagPredictor
+from tag_api.registry import DEFAULT_LOADERS, LoadedModel, ModelLoader, load_models
 from tag_api.settings import Settings, load_settings
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-
-
-class Predictor(Protocol):
-    kept_tags: list[str]
-    threshold: float
-
-    def predict(self, titles: list[str]) -> list[list[ScoredTag]]: ...
+ModelChoice = Annotated[
+    str | None,
+    Query(description="Name of the model that predicts the tags (see GET /models). Omitted: the default model."),
+]
 
 
 class TitleIn(BaseModel):
@@ -38,13 +33,18 @@ class TagOut(BaseModel):
     score: float
 
 
-class PredictionOut(BaseModel):
+class TitlePrediction(BaseModel):
     title: str
     tags: list[TagOut]
 
 
+class PredictionOut(TitlePrediction):
+    model: str  # the model that produced the predicted tags
+
+
 class BatchOut(BaseModel):
-    predictions: list[PredictionOut]
+    model: str  # the model that produced the predicted tags
+    predictions: list[TitlePrediction]
 
 
 def read_titles_csv(file: UploadFile) -> list[str]:
@@ -66,64 +66,113 @@ def read_titles_csv(file: UploadFile) -> list[str]:
 
 class HealthOut(BaseModel):
     status: str
-    kept_tags: int
-    threshold: float
+    models: list[str]  # best first
+    default_model: str
     max_batch_size: int
 
 
-def create_app(
-    settings: Settings | None = None,
-    predictor_factory: Callable[[Path], Predictor] = TagPredictor,
-) -> FastAPI:
+class ModelOut(BaseModel):
+    name: str
+    description: str
+    threshold: float
+    kept_tags: int
+    test_results: dict[str, float] | None
+    is_default: bool
+
+
+class ModelsOut(BaseModel):
+    default: str
+    models: list[ModelOut]
+
+
+def create_app(settings: Settings | None = None, loaders: list[ModelLoader] | None = None) -> FastAPI:
     settings = settings or load_settings()
+    loaders = DEFAULT_LOADERS if loaders is None else loaders
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.predictor = predictor_factory(settings.model_dir)  # fails fast if the model is missing
+        app.state.models = load_models(settings.models_dir, loaders)  # best first; fails fast if none loads
         yield
 
     app = FastAPI(
         title="Stack Overflow tag prediction API",
-        description="Suggests Stack Overflow tags from a post title, using the fine-tuned DistilBERT (DL model).",
+        description="Suggests Stack Overflow tags from a post title, with the model of your choice (ML model or DL model).",
         lifespan=lifespan,
     )
 
-    def predict(request: Request, titles: list[str]) -> list[PredictionOut]:
+    def loaded_models(request: Request) -> list[LoadedModel]:
+        return request.app.state.models
+
+    def choose_model(request: Request, name: str | None) -> LoadedModel:
+        ranked = loaded_models(request)
+        if name is None:
+            return ranked[0]
+        model = next((m for m in ranked if m.name == name), None)
+        if model is None:
+            available = ", ".join(m.name for m in ranked)
+            raise HTTPException(status_code=422, detail=f"Unknown model '{name}'. Available models: {available}.")
+        return model
+
+    def predict(request: Request, titles: list[str], model_name: str | None) -> BatchOut:
         if len(titles) > settings.max_batch_size:
             raise HTTPException(
                 status_code=422,
                 detail=f"Too many titles: {len(titles)} (max {settings.max_batch_size} per request).",
             )
-        predictions = request.app.state.predictor.predict(titles)
-        return [
-            PredictionOut(title=title, tags=[TagOut(tag=t.tag, score=t.score) for t in tags])
-            for title, tags in zip(titles, predictions, strict=True)
-        ]
+        model = choose_model(request, model_name)
+        predictions = model.predictor.predict(titles)
+        return BatchOut(
+            model=model.name,
+            predictions=[
+                TitlePrediction(title=title, tags=[TagOut(tag=t.tag, score=t.score) for t in tags])
+                for title, tags in zip(titles, predictions, strict=True)
+            ],
+        )
 
     @app.get("/health")
     def health(request: Request) -> HealthOut:
-        predictor = request.app.state.predictor
+        ranked = loaded_models(request)
         return HealthOut(
             status="ok",
-            kept_tags=len(predictor.kept_tags),
-            threshold=predictor.threshold,
+            models=[m.name for m in ranked],
+            default_model=ranked[0].name,
             max_batch_size=settings.max_batch_size,
         )
 
+    @app.get("/models")
+    def models(request: Request) -> ModelsOut:
+        """The models you can choose, best first. The first one answers when no model is given."""
+        ranked = loaded_models(request)
+        return ModelsOut(
+            default=ranked[0].name,
+            models=[
+                ModelOut(
+                    name=m.name,
+                    description=m.config.get("model", m.name),
+                    threshold=m.predictor.threshold,
+                    kept_tags=len(m.predictor.kept_tags),
+                    test_results=m.config.get("test_results"),
+                    is_default=i == 0,
+                )
+                for i, m in enumerate(ranked)
+            ],
+        )
+
     @app.post("/predict")
-    def predict_single(request: Request, body: TitleIn) -> PredictionOut:
+    def predict_single(request: Request, body: TitleIn, model: ModelChoice = None) -> PredictionOut:
         """Predicted tags for one title."""
-        return predict(request, [body.title])[0]
+        batch = predict(request, [body.title], model)
+        return PredictionOut(model=batch.model, **batch.predictions[0].model_dump())
 
     @app.post("/predict/batch")
-    def predict_batch(request: Request, body: TitlesIn) -> BatchOut:
+    def predict_batch(request: Request, body: TitlesIn, model: ModelChoice = None) -> BatchOut:
         """Predicted tags for several titles, in the same order."""
-        return BatchOut(predictions=predict(request, body.titles))
+        return predict(request, body.titles, model)
 
     @app.post("/predict/batch/file")
-    def predict_batch_file(request: Request, file: UploadFile) -> BatchOut:
+    def predict_batch_file(request: Request, file: UploadFile, model: ModelChoice = None) -> BatchOut:
         """Predicted tags for the titles of a UTF-8 CSV file with a `title` column, in row order."""
-        return BatchOut(predictions=predict(request, read_titles_csv(file)))
+        return predict(request, read_titles_csv(file), model)
 
     return app
 

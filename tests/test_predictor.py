@@ -1,8 +1,9 @@
 import numpy as np
 import pytest
 
-from tag_api.predictor import ModelNotFoundError, ScoredTag, TagPredictor, select_tags
-from tag_api.settings import DEFAULT_MODEL_DIR
+from tag_api.predictor import ScoredTag, select_tags
+from tag_api.registry import DL_MODEL_LOADER, ML_MODEL_LOADER
+from tag_api.settings import DEFAULT_MODELS_DIR
 
 TAGS = ["a", "b", "c", "d", "e", "f", "g"]
 
@@ -22,13 +23,17 @@ def test_select_tags_caps_at_five_tags():
     assert len(select_tags(scores, TAGS, threshold=0.4)) == 5
 
 
-def test_missing_model_folder_raises_a_helpful_error(tmp_path):
-    with pytest.raises(ModelNotFoundError, match="models-v1"):
-        TagPredictor(tmp_path)
-
-
-@pytest.mark.skipif(not DEFAULT_MODEL_DIR.is_dir(), reason="trained DL model not downloaded")
-def test_real_model_predicts_python_for_a_python_title():
-    predictor = TagPredictor(DEFAULT_MODEL_DIR)
-    [tags] = predictor.predict(["How do I parse JSON in Python?"])
+@pytest.mark.parametrize(
+    "loader, folder",
+    [
+        (ML_MODEL_LOADER, DEFAULT_MODELS_DIR / "tfidf_logreg_tag_predictor"),
+        (DL_MODEL_LOADER, DEFAULT_MODELS_DIR / "distilbert_tag_predictor"),
+    ],
+    ids=["ml_model", "dl_model"],
+)
+def test_real_model_predicts_python_for_a_python_title(loader, folder):
+    if not folder.is_dir():
+        pytest.skip(f"trained model not downloaded: {folder}")
+    assert loader.can_load(folder)
+    [tags] = loader.load(folder).predict(["How do I parse JSON in Python?"])
     assert "python" in [t.tag for t in tags]

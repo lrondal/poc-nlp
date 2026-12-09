@@ -112,31 +112,47 @@ The notebook regenerates both folders (and downloads `models.zip` on Colab).
 
 ## Prediction API
 
-A [FastAPI](https://fastapi.tiangolo.com/) app (`src/tag_api/`) serves the **DL model**. It only needs the trained model
-folder, not the training data. With the dependencies installed (`uv sync`) and `models/` unzipped (see above):
+A [FastAPI](https://fastapi.tiangolo.com/) app (`src/tag_api/`) serves **every model found in `models/`**: the ML model
+and the DL model, and any later version dropped next to them. You choose the model that predicts with the `model` query
+parameter. It only needs the trained model folders, not the training data. With the dependencies installed (`uv sync`)
+and `models/` unzipped (see above):
 
 ```bash
 uv run uvicorn tag_api.main:app
 ```
 
-The model is loaded once at startup; the app refuses to start if it is missing. Interactive docs: <http://localhost:8000/docs>.
+Interactive docs: <http://localhost:8000/docs>.
 
 | Endpoint | Input | Output |
 |---|---|---|
-| `GET /health` | – | status, number of kept tags, decision threshold, batch limit |
-| `POST /predict` | JSON `{"title": "..."}` | `{"title", "tags": [{"tag", "score"}, ...]}` |
-| `POST /predict/batch` | JSON `{"titles": ["...", ...]}` | `{"predictions": [...]}`, same order as the titles |
+| `GET /health` | – | status, loaded model names, default model, batch limit |
+| `GET /models` | – | `{"default", "models": [{"name", "description", "threshold", "kept_tags", "test_results", "is_default"}, ...]}`, default first |
+| `POST /predict` | JSON `{"title": "..."}` | `{"model", "title", "tags": [{"tag", "score"}, ...]}` |
+| `POST /predict/batch` | JSON `{"titles": ["...", ...]}` | `{"model", "predictions": [{"title", "tags"}, ...]}`, same order as the titles |
 | `POST /predict/batch/file` | UTF-8 CSV file with a `title` column (other columns ignored) | same as `/predict/batch`, same order as the rows |
 
-Predicted tags follow the notebook's decision rule: tags whose score reaches the tuned threshold, at most 5,
+**Choosing the model.** The three `POST` endpoints accept an optional `?model=<name>`, where the name is the model's folder
+name (`tfidf_logreg_tag_predictor`, `distilbert_tag_predictor`, ...; `GET /models` lists them). Without it, the
+**default model** answers: the loaded model with the highest test micro-F1 (models without test results rank last,
+ties are broken by name). An unknown name is rejected with a 422 listing the available models. Every response says which
+model produced the predicted tags.
+
+**Model discovery.** At startup, each subfolder of `MODELS_DIR` is loaded if it has a `tagging_config.json` and its files
+are recognised: `model.joblib` for an ML model (scikit-learn), `config.json` plus weights for a Hugging Face model.
+Other folders are skipped with a warning in the logs. The app refuses to start if no model at all can be loaded.
+Adding a model version only means adding its folder and restarting.
+
+Both models follow the notebook's decision rule: tags whose tag score reaches the model's own threshold, at most 5,
 always at least the best one. Empty titles, a CSV without a `title` column or too many titles are rejected with a 422.
 
 Ready-made inputs are in [`examples/`](examples/):
 
 ```bash
 curl -X POST localhost:8000/predict -H "Content-Type: application/json" -d @examples/single.json
-curl -X POST localhost:8000/predict/batch -H "Content-Type: application/json" -d @examples/batch.json
-curl -X POST localhost:8000/predict/batch/file -F "file=@examples/titles.csv"
+curl -X POST "localhost:8000/predict?model=tfidf_logreg_tag_predictor" -H "Content-Type: application/json" -d @examples/single.json
+curl -X POST "localhost:8000/predict/batch?model=distilbert_tag_predictor" -H "Content-Type: application/json" -d @examples/batch.json
+curl -X POST "localhost:8000/predict/batch/file?model=tfidf_logreg_tag_predictor" -F "file=@examples/titles.csv"
+curl localhost:8000/models
 ```
 
 Settings (environment variables):
@@ -144,9 +160,11 @@ Settings (environment variables):
 | Variable | Default | Meaning |
 |---|---|---|
 | `MAX_BATCH_SIZE` | `50` | max titles per batch request (JSON or CSV) |
-| `MODEL_DIR` | `models/distilbert_tag_predictor` | folder of the trained DL model |
+| `MODELS_DIR` | `models` | folder holding one subfolder per model |
 
-Tests (`uv run pytest`) use a fake model, plus one test on the real model that is skipped when `models/` is absent.
+The ML model is loaded with scikit-learn 1.6.1, the version it was trained with, so its tag scores match the notebook.
+
+Tests (`uv run pytest`) use fake models, plus one test per real model that is skipped when its folder under `models/` is absent.
 
 ## Data
 
