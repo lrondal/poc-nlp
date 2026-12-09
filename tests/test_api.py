@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -5,44 +6,149 @@ from fastapi.testclient import TestClient
 
 from tag_api.main import create_app
 from tag_api.predictor import ScoredTag
+from tag_api.registry import ModelLoader
 from tag_api.settings import Settings
 
 MAX_BATCH_SIZE = 3
+MARKER = "fake.model"
 
 
 class FakePredictor:
-    """Tags every title with `python`, plus `json` when the title mentions it."""
+    """Tags every title with `python`, plus `json` when the title mentions it, plus `from-<folder>` to show which model ran."""
 
-    kept_tags = ["json", "python"]
-    threshold = 0.5
-
-    def __init__(self, model_dir: Path):
-        pass
+    def __init__(self, folder: Path):
+        config = json.loads((folder / "tagging_config.json").read_text())
+        self.kept_tags = config["kept_tags"]
+        self.threshold = config["threshold"]
+        self.name = folder.name
 
     def predict(self, titles):
         return [
-            [ScoredTag("python", 0.9)] + ([ScoredTag("json", 0.7)] if "json" in t.lower() else []) for t in titles
+            [ScoredTag("python", 0.9)]
+            + ([ScoredTag("json", 0.7)] if "json" in t.lower() else [])
+            + [ScoredTag(f"from-{self.name}", 0.1)]
+            for t in titles
         ]
 
 
+FAKE_LOADER = ModelLoader(can_load=lambda folder: (folder / MARKER).is_file(), load=FakePredictor)
+
+
+def add_model(models_dir: Path, name: str, micro_f1: float | None = None, **config) -> Path:
+    """A fake model folder: a tagging_config.json plus the marker file the fake loader recognises."""
+    folder = models_dir / name
+    folder.mkdir(parents=True)
+    test_results = None if micro_f1 is None else {"micro_f1": micro_f1, "macro_f1": 0.4, "p@1": 0.6, "r@3": 0.7}
+    config = {"model": f"Fake {name}", "kept_tags": ["json", "python"], "threshold": 0.5, **config}
+    if test_results is not None:
+        config["test_results"] = test_results
+    (folder / "tagging_config.json").write_text(json.dumps(config))
+    (folder / MARKER).touch()
+    return folder
+
+
+def make_client(models_dir: Path, loaders=(FAKE_LOADER,)) -> TestClient:
+    settings = Settings(models_dir=models_dir, max_batch_size=MAX_BATCH_SIZE)
+    return TestClient(create_app(settings, loaders=list(loaders)))
+
+
 @pytest.fixture
-def client():
-    settings = Settings(model_dir=Path("unused"), max_batch_size=MAX_BATCH_SIZE)
-    with TestClient(create_app(settings, predictor_factory=FakePredictor)) as client:
+def models_dir(tmp_path):
+    return tmp_path / "models"
+
+
+@pytest.fixture
+def client(models_dir):
+    add_model(models_dir, "ml_model", micro_f1=0.53, threshold=0.31)
+    add_model(models_dir, "dl_model", micro_f1=0.55, threshold=0.14)
+    with make_client(models_dir) as client:
         yield client
 
 
-def test_health_reports_model_and_limit(client):
-    assert client.get("/health").json() == {"status": "ok", "kept_tags": 2, "threshold": 0.5, "max_batch_size": 3}
+def test_models_lists_every_loaded_model_with_its_metrics(client):
+    assert client.get("/models").json() == {
+        "default": "dl_model",
+        "models": [
+            {
+                "name": "dl_model",
+                "description": "Fake dl_model",
+                "threshold": 0.14,
+                "kept_tags": 2,
+                "test_results": {"micro_f1": 0.55, "macro_f1": 0.4, "p@1": 0.6, "r@3": 0.7},
+                "is_default": True,
+            },
+            {
+                "name": "ml_model",
+                "description": "Fake ml_model",
+                "threshold": 0.31,
+                "kept_tags": 2,
+                "test_results": {"micro_f1": 0.53, "macro_f1": 0.4, "p@1": 0.6, "r@3": 0.7},
+                "is_default": False,
+            },
+        ],
+    }
 
 
-def test_predict_single_title(client):
+def test_health_reports_models_default_and_limit(client):
+    assert client.get("/health").json() == {
+        "status": "ok",
+        "models": ["dl_model", "ml_model"],
+        "default_model": "dl_model",
+        "max_batch_size": 3,
+    }
+
+
+def test_predict_single_title_uses_the_default_model(client):
     response = client.post("/predict", json={"title": "Parse JSON in Python"})
     assert response.status_code == 200
     assert response.json() == {
+        "model": "dl_model",
         "title": "Parse JSON in Python",
-        "tags": [{"tag": "python", "score": 0.9}, {"tag": "json", "score": 0.7}],
+        "tags": [{"tag": "python", "score": 0.9}, {"tag": "json", "score": 0.7}, {"tag": "from-dl_model", "score": 0.1}],
     }
+
+
+def predicted_by(prediction: dict) -> list[str]:
+    return [t["tag"] for t in prediction["tags"] if t["tag"].startswith("from-")]
+
+
+def test_predict_single_title_with_the_chosen_model(client):
+    body = client.post("/predict", params={"model": "ml_model"}, json={"title": "Python loops"}).json()
+    assert body["model"] == "ml_model"
+    assert predicted_by(body) == ["from-ml_model"]
+
+
+def test_predict_batch_with_the_chosen_model(client):
+    body = client.post("/predict/batch", params={"model": "ml_model"}, json={"titles": ["a", "b"]}).json()
+    assert body["model"] == "ml_model"
+    assert [predicted_by(p) for p in body["predictions"]] == [["from-ml_model"], ["from-ml_model"]]
+
+
+def test_predict_batch_file_with_the_chosen_model(client):
+    files = {"file": ("titles.csv", b"title\na\n", "text/csv")}
+    body = client.post("/predict/batch/file", params={"model": "ml_model"}, files=files).json()
+    assert body["model"] == "ml_model"
+    assert predicted_by(body["predictions"][0]) == ["from-ml_model"]
+
+
+def test_predict_batch_uses_the_default_model(client):
+    body = client.post("/predict/batch", json={"titles": ["a"]}).json()
+    assert body["model"] == "dl_model"
+    assert predicted_by(body["predictions"][0]) == ["from-dl_model"]
+
+
+@pytest.mark.parametrize(
+    "path, kwargs",
+    [
+        ("/predict", {"json": {"title": "a"}}),
+        ("/predict/batch", {"json": {"titles": ["a"]}}),
+        ("/predict/batch/file", {"files": {"file": ("titles.csv", b"title\na\n", "text/csv")}}),
+    ],
+)
+def test_unknown_model_is_rejected_with_the_available_names(client, path, kwargs):
+    response = client.post(path, params={"model": "nope"}, **kwargs)
+    assert response.status_code == 422
+    assert "dl_model" in response.json()["detail"] and "ml_model" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("body", [{"title": ""}, {"title": "   "}, {}])
@@ -55,7 +161,7 @@ def test_predict_batch_keeps_title_order(client):
     assert response.status_code == 200
     predictions = response.json()["predictions"]
     assert [p["title"] for p in predictions] == ["Parse JSON", "Python loops"]
-    assert [len(p["tags"]) for p in predictions] == [2, 1]
+    assert [len(p["tags"]) for p in predictions] == [3, 2]
 
 
 @pytest.mark.parametrize("titles", [[], ["ok", ""], ["ok", "  "]])
@@ -108,3 +214,59 @@ def test_predict_batch_file_rejects_empty_or_non_utf8_file(client, content):
 def test_predict_batch_file_rejects_more_titles_than_the_limit(client):
     content = ("title\n" + "t\n" * (MAX_BATCH_SIZE + 1)).encode()
     assert upload(client, content).status_code == 422
+
+
+def model_names(client) -> list[str]:
+    return [m["name"] for m in client.get("/models").json()["models"]]
+
+
+def test_models_without_metrics_rank_last_and_ties_are_broken_by_name(models_dir):
+    add_model(models_dir, "a_no_metrics")
+    add_model(models_dir, "c_tied", micro_f1=0.5)
+    add_model(models_dir, "b_tied", micro_f1=0.5)
+    add_model(models_dir, "d_worse", micro_f1=0.4)
+    add_model(models_dir, "z_zero", micro_f1=0.0)
+    with make_client(models_dir) as client:
+        assert model_names(client) == ["b_tied", "c_tied", "d_worse", "z_zero", "a_no_metrics"]
+        assert client.get("/models").json()["default"] == "b_tied"
+        assert client.get("/models").json()["models"][-1]["test_results"] is None
+
+
+def failing_load(folder: Path):
+    raise OSError("corrupt weights")
+
+
+def test_invalid_folders_are_skipped_and_the_others_still_load(models_dir):
+    add_model(models_dir, "good", micro_f1=0.5)
+    (models_dir / "no_config").mkdir()
+    (models_dir / "no_config" / MARKER).touch()
+    (add_model(models_dir, "unknown_kind") / MARKER).unlink()
+    add_model(models_dir, "broken", micro_f1=0.9, broken=True)
+    (models_dir / "README.txt").write_text("not a model")
+    broken_loader = ModelLoader(
+        can_load=lambda folder: json.loads((folder / "tagging_config.json").read_text()).get("broken", False),
+        load=failing_load,
+    )
+    with make_client(models_dir, loaders=[broken_loader, FAKE_LOADER]) as client:
+        assert model_names(client) == ["good"]
+
+
+def test_startup_fails_when_no_model_can_be_loaded(models_dir):
+    (models_dir / "no_config").mkdir(parents=True)
+    (add_model(models_dir, "unknown_kind") / MARKER).unlink()
+    with pytest.raises(RuntimeError, match=r"no_config.*unknown_kind.*releases/tag/v1\.0\.0"):
+        with make_client(models_dir):
+            pass
+
+
+def test_startup_fails_when_the_models_directory_is_missing(models_dir):
+    with pytest.raises(RuntimeError, match="v1.0.0"):
+        with make_client(models_dir):
+            pass
+
+
+def test_unknown_model_is_reported_before_csv_errors(client):
+    files = {"file": ("titles.csv", b"id\n1\n", "text/csv")}
+    response = client.post("/predict/batch/file", params={"model": "nope"}, files=files)
+    assert response.status_code == 422
+    assert "Unknown model" in response.json()["detail"]
