@@ -53,13 +53,17 @@ class FakeApiClient:
         if self.error:
             raise self.error
 
-    def predict(self, title, model):
-        self._answer(("predict", title, model))
-        return {"model": model, "title": title, "tags": self._tags(title)}
+    def predict(self, title, model, threshold=None):
+        self._answer(("predict", title, model, threshold))
+        return {"model": model, "title": title, "threshold": threshold, "tags": self._tags(title)}
 
-    def predict_batch(self, titles, model):
-        self._answer(("predict_batch", titles, model))
-        return {"model": model, "predictions": [{"title": t, "tags": self._tags(t)} for t in titles]}
+    def predict_batch(self, titles, model, thresholds=None):
+        self._answer(("predict_batch", titles, model, thresholds))
+        thresholds = [0.14 if th is None else th for th in thresholds or [None] * len(titles)]
+        return {
+            "model": model,
+            "predictions": [{"title": t, "threshold": th, "tags": self._tags(t)} for t, th in zip(titles, thresholds)],
+        }
 
     def predict_file(self, content, filename, model):
         self._answer(("predict_file", filename, model))
@@ -103,18 +107,19 @@ def test_a_single_title_shows_its_predicted_tags_and_the_model_name():
     text = shown_text(at)
     assert "dl_model" in text
     assert "python" in text and "json" in text
-    assert client.calls == [("predict", "Parse JSON in Python", "dl_model")]
+    assert client.calls == [("predict", "Parse JSON in Python", "dl_model", 0.14)]
 
 
 def test_several_titles_show_a_table_in_input_order_without_blank_lines():
     client = FakeApiClient()
     at = run_app(client)
-    at.text_area(key="several_titles").input("Center a div\n\n  Parse JSON  \n")
+    at.text_area(key="several_titles").input("Center a div\n\n  Parse JSON | 0.6 \n")
     at.button(key="predict_several").click().run()
+    assert client.calls == [("predict_batch", ["Center a div", "Parse JSON"], "dl_model", [None, 0.6])]
     table = at.dataframe[0].value
     assert table.to_dict("records") == [
-        {"title": "Center a div", "predicted tags": "python (0.91)"},
-        {"title": "Parse JSON", "predicted tags": "python (0.91), json (0.72)"},
+        {"title": "Center a div", "threshold": 0.14, "predicted tags": "python (0.91)"},
+        {"title": "Parse JSON", "threshold": 0.6, "predicted tags": "python (0.91), json (0.72)"},
     ]
     assert "dl_model" in shown_text(at)
 
@@ -125,7 +130,7 @@ def test_the_selected_model_is_sent_to_the_api():
     at.sidebar.selectbox[0].select("ml_model").run()
     at.text_input(key="single_title").input("Parse JSON")
     at.button(key="predict_single").click().run()
-    assert client.calls == [("predict", "Parse JSON", "ml_model")]
+    assert client.calls == [("predict", "Parse JSON", "ml_model", 0.31)]
     assert "TF-IDF + logistic regression" in shown_text(at)
 
 
@@ -158,3 +163,20 @@ def test_an_empty_model_list_disables_the_inputs():
     assert at.button(key="predict_single").disabled
     assert at.button(key="predict_several").disabled
     assert at.button(key="predict_file").disabled
+
+
+def test_the_threshold_slider_starts_at_the_model_threshold_and_is_sent_to_the_api():
+    client = FakeApiClient()
+    at = run_app(client)
+    assert at.slider(key="single_threshold_dl_model").value == 0.14
+    at.slider(key="single_threshold_dl_model").set_value(0.5)
+    at.text_input(key="single_title").input("Parse JSON")
+    at.button(key="predict_single").click().run()
+    assert client.calls == [("predict", "Parse JSON", "dl_model", 0.5)]
+    assert "Decision threshold: 0.50" in shown_text(at)
+
+
+def test_the_threshold_slider_follows_the_selected_model():
+    at = run_app(FakeApiClient())
+    at.sidebar.selectbox[0].select("ml_model").run()
+    assert at.slider(key="single_threshold_ml_model").value == 0.31

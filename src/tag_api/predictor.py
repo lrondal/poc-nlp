@@ -1,7 +1,8 @@
 """Load the models saved by the notebook and turn titles into predicted tags.
 
 No training data is needed: the kept tags, the decision threshold (and the DL model's max length)
-all come from the model folder's `tagging_config.json`. Both models apply the same decision rule.
+all come from the model folder's `tagging_config.json`. Both models apply the same decision rule; the
+threshold of the config is the default one, and each title can be given its own.
 """
 
 import json
@@ -33,6 +34,17 @@ def select_tags(
     return [ScoredTag(kept_tags[i], round(float(scores[i]), 3)) for i in chosen]
 
 
+def apply_rule(
+    rows: np.ndarray, kept_tags: list[str], default: float, thresholds: list[float | None] | None
+) -> list[list[ScoredTag]]:
+    """The decision rule per title, with the title's own threshold when given, the model's one otherwise."""
+    thresholds = thresholds or [None] * len(rows)
+    return [
+        select_tags(row, kept_tags, default if threshold is None else threshold)
+        for row, threshold in zip(rows, thresholds, strict=True)
+    ]
+
+
 def read_tagging_config(model_dir: Path) -> dict:
     return json.loads((model_dir / "tagging_config.json").read_text())
 
@@ -46,9 +58,9 @@ class SklearnTagPredictor:
         self.threshold: float = config["threshold"]
         self.pipeline = joblib.load(model_dir / "model.joblib")
 
-    def predict(self, titles: list[str]) -> list[list[ScoredTag]]:
-        """Predicted tags for each title, in the same order."""
-        return [select_tags(row, self.kept_tags, self.threshold) for row in self.pipeline.predict_proba(titles)]
+    def predict(self, titles: list[str], thresholds: list[float | None] | None = None) -> list[list[ScoredTag]]:
+        """Predicted tags for each title, in the same order. A missing threshold means the model's own."""
+        return apply_rule(self.pipeline.predict_proba(titles), self.kept_tags, self.threshold, thresholds)
 
 
 class TagPredictor:
@@ -80,6 +92,6 @@ class TagPredictor:
             out.append(torch.sigmoid(logits).cpu().numpy())
         return np.concatenate(out)
 
-    def predict(self, titles: list[str]) -> list[list[ScoredTag]]:
-        """Predicted tags for each title, in the same order."""
-        return [select_tags(row, self.kept_tags, self.threshold) for row in self.scores(titles)]
+    def predict(self, titles: list[str], thresholds: list[float | None] | None = None) -> list[list[ScoredTag]]:
+        """Predicted tags for each title, in the same order. A missing threshold means the model's own."""
+        return apply_rule(self.scores(titles), self.kept_tags, self.threshold, thresholds)

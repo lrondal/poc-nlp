@@ -127,9 +127,9 @@ Interactive docs: <http://localhost:8000/docs>.
 |---|---|---|
 | `GET /health` | – | status, loaded model names, default model, batch limit |
 | `GET /models` | – | `{"default", "models": [{"name", "description", "threshold", "kept_tags", "test_results", "is_default"}, ...]}`, default first |
-| `POST /predict` | JSON `{"title": "..."}` | `{"model", "title", "tags": [{"tag", "score"}, ...]}` |
-| `POST /predict/batch` | JSON `{"titles": ["...", ...]}` | `{"model", "predictions": [{"title", "tags"}, ...]}`, same order as the titles |
-| `POST /predict/batch/file` | UTF-8 CSV file with a `title` column (other columns ignored) | same as `/predict/batch`, same order as the rows |
+| `POST /predict` | JSON `{"title": "...", "threshold": 0.3}` (`threshold` optional) | `{"model", "title", "threshold", "tags": [{"tag", "score"}, ...]}` |
+| `POST /predict/batch` | JSON `{"titles": ["...", {"title": "...", "threshold": 0.3}, ...]}` | `{"model", "predictions": [{"title", "threshold", "tags"}, ...]}`, same order as the titles |
+| `POST /predict/batch/file` | UTF-8 CSV file with a `title` column and an optional `threshold` column (other columns ignored) | same as `/predict/batch`, same order as the rows |
 
 **Choosing the model.** The three `POST` endpoints accept an optional `?model=<name>`, where the name is the model's folder
 name (`tfidf_logreg_tag_predictor`, `distilbert_tag_predictor`, ...; `GET /models` lists them). Without it, the
@@ -137,21 +137,29 @@ name (`tfidf_logreg_tag_predictor`, `distilbert_tag_predictor`, ...; `GET /model
 ties are broken by name). An unknown name is rejected with a 422 listing the available models. Every response says which
 model produced the predicted tags.
 
+**Choosing the decision threshold.** By default, each model applies its own decision threshold, tuned on validation
+(`GET /models` shows it). The three `POST` endpoints accept an optional `?threshold=<0..1>` that replaces it for the
+whole request, and each title can carry its own: the `threshold` field of the JSON title (a batch mixes plain strings and
+`{"title", "threshold"}` objects), or the `threshold` column of the CSV (an empty cell falls back to the request's or the
+model's threshold). Priority: the title's own threshold, then `?threshold=`, then the model's. Every prediction says which
+threshold was applied. A threshold outside [0, 1] (or not a number in the CSV, with its line numbers) is rejected with a 422.
+
 **Model discovery.** At startup, each subfolder of `MODELS_DIR` is loaded if it has a `tagging_config.json` and its files
 are recognised: `model.joblib` for an ML model (scikit-learn), `config.json` plus weights for a DL model (Hugging Face).
 Other folders are skipped with a warning in the logs. The app refuses to start if no model at all can be loaded.
 Adding a model version only means adding its folder and restarting.
 
-Both models follow the notebook's decision rule: tags whose tag score reaches the model's own threshold, at most 5,
+Both models follow the notebook's decision rule: tags whose tag score reaches the decision threshold, at most 5,
 always at least the best one. Empty titles, a CSV without a `title` column or too many titles are rejected with a 422.
 
-Ready-made inputs are in [`examples/`](examples/):
+Ready-made inputs are in [`examples/`](examples/); `single.json` sets a threshold, `batch.json` and `titles.csv` give
+one to some titles only, so the others use the request's or the model's threshold:
 
 ```bash
 curl -X POST localhost:8000/predict -H "Content-Type: application/json" -d @examples/single.json
 curl -X POST "localhost:8000/predict?model=tfidf_logreg_tag_predictor" -H "Content-Type: application/json" -d @examples/single.json
 curl -X POST "localhost:8000/predict/batch?model=distilbert_tag_predictor" -H "Content-Type: application/json" -d @examples/batch.json
-curl -X POST "localhost:8000/predict/batch/file?model=tfidf_logreg_tag_predictor" -F "file=@examples/titles.csv"
+curl -X POST "localhost:8000/predict/batch/file?model=tfidf_logreg_tag_predictor&threshold=0.4" -F "file=@examples/titles.csv"
 curl localhost:8000/models
 ```
 
@@ -181,11 +189,13 @@ The sidebar lists the models the API has loaded, labelled with their test micro-
 preselected, and shows the selected model's description, threshold, number of kept tags and test metrics. "Refresh
 models" fetches the list again, for example after adding a model to the API. Three tabs:
 
-- **Single title**: the predicted tags as badges, each with its tag score as a bar.
-- **Several titles**: one title per line (blank lines are ignored); the results come as a table, in input order,
-  downloadable as CSV.
-- **CSV file**: a UTF-8 CSV with a `title` column, previewed and then sent as is to `/predict/batch/file`; same table
-  and download.
+- **Single title**: a decision threshold slider, starting at the selected model's own threshold (and reset to it when
+  another model is selected); the predicted tags as badges, each with its tag score as a bar.
+- **Several titles**: one title per line (blank lines are ignored), optionally ending with `| 0.3` to give that title its
+  own decision threshold (`|` followed by something else stays in the title); the results come as a table with the
+  threshold applied to each title, in input order, downloadable as CSV.
+- **CSV file**: a UTF-8 CSV with a `title` column and an optional `threshold` column, previewed and then sent as is to
+  `/predict/batch/file`; same table and download.
 
 Every request names the selected model, and the results say which model produced them. API errors (empty title, too many
 titles, CSV without a `title` column...) are shown with the API's explanation.

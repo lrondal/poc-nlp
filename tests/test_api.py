@@ -14,7 +14,8 @@ MARKER = "fake.model"
 
 
 class FakePredictor:
-    """Tags every title with `python`, plus `json` when the title mentions it, plus `from-<folder>` to show which model ran."""
+    """Scores `python` 0.9 for every title and `json` 0.7 when the title mentions it, keeps those reaching the
+    threshold (at least `python`), then adds `from-<folder>` to show which model ran."""
 
     def __init__(self, folder: Path):
         config = json.loads((folder / "tagging_config.json").read_text())
@@ -22,12 +23,13 @@ class FakePredictor:
         self.threshold = config["threshold"]
         self.name = folder.name
 
-    def predict(self, titles):
+    def predict(self, titles, thresholds=None):
+        thresholds = thresholds or [None] * len(titles)
         return [
             [ScoredTag("python", 0.9)]
-            + ([ScoredTag("json", 0.7)] if "json" in t.lower() else [])
+            + ([ScoredTag("json", 0.7)] if "json" in t.lower() and 0.7 >= (th or self.threshold) else [])
             + [ScoredTag(f"from-{self.name}", 0.1)]
-            for t in titles
+            for t, th in zip(titles, thresholds, strict=True)
         ]
 
 
@@ -104,6 +106,7 @@ def test_predict_single_title_uses_the_default_model(client):
     assert response.json() == {
         "model": "dl_model",
         "title": "Parse JSON in Python",
+        "threshold": 0.14,
         "tags": [{"tag": "python", "score": 0.9}, {"tag": "json", "score": 0.7}, {"tag": "from-dl_model", "score": 0.1}],
     }
 
@@ -270,3 +273,72 @@ def test_unknown_model_is_reported_before_csv_errors(client):
     response = client.post("/predict/batch/file", params={"model": "nope"}, files=files)
     assert response.status_code == 422
     assert "Unknown model" in response.json()["detail"]
+
+
+def tags_of(prediction: dict) -> list[str]:
+    return [t["tag"] for t in prediction["tags"] if not t["tag"].startswith("from-")]
+
+
+def test_predict_uses_the_model_threshold_by_default(client):
+    body = client.post("/predict", params={"model": "ml_model"}, json={"title": "Parse JSON"}).json()
+    assert body["threshold"] == 0.31
+    assert tags_of(body) == ["python", "json"]
+
+
+def test_predict_applies_the_threshold_query_parameter(client):
+    body = client.post("/predict", params={"threshold": 0.8}, json={"title": "Parse JSON"}).json()
+    assert body["threshold"] == 0.8
+    assert tags_of(body) == ["python"]
+
+
+def test_predict_threshold_in_the_body_wins_over_the_query(client):
+    body = client.post("/predict", params={"threshold": 0.8}, json={"title": "Parse JSON", "threshold": 0.5}).json()
+    assert body["threshold"] == 0.5
+    assert tags_of(body) == ["python", "json"]
+
+
+def test_predict_batch_mixes_plain_titles_and_titles_with_their_own_threshold(client):
+    titles = ["Parse JSON", {"title": "Parse JSON", "threshold": 0.8}, {"title": "Parse JSON"}]
+    body = client.post("/predict/batch", params={"threshold": 0.6}, json={"titles": titles}).json()
+    assert [p["title"] for p in body["predictions"]] == ["Parse JSON"] * 3
+    assert [p["threshold"] for p in body["predictions"]] == [0.6, 0.8, 0.6]
+    assert [tags_of(p) for p in body["predictions"]] == [["python", "json"], ["python"], ["python", "json"]]
+
+
+def test_predict_batch_file_reads_the_optional_threshold_column(client):
+    response = upload(client, b"title,threshold\nParse JSON,0.8\nParse JSON,\nParse JSON, 0.5 \n")
+    assert response.status_code == 200
+    predictions = response.json()["predictions"]
+    assert [p["threshold"] for p in predictions] == [0.8, 0.14, 0.5]
+    assert [tags_of(p) for p in predictions] == [["python"], ["python", "json"], ["python", "json"]]
+
+
+def test_predict_batch_file_empty_threshold_cells_use_the_query_threshold(client):
+    files = {"file": ("titles.csv", b"title,threshold\nParse JSON,\n", "text/csv")}
+    body = client.post("/predict/batch/file", params={"threshold": 0.9}, files=files).json()
+    assert body["predictions"][0]["threshold"] == 0.9
+
+
+def test_predict_batch_file_reports_lines_with_invalid_thresholds(client):
+    response = upload(client, b"title,threshold\na,0.5\nb,high\nc,1.5\nd,-0.1\n")
+    assert response.status_code == 422
+    assert "[3, 4, 5]" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "path, kwargs",
+    [
+        ("/predict", {"json": {"title": "a"}}),
+        ("/predict/batch", {"json": {"titles": ["a"]}}),
+        ("/predict/batch/file", {"files": {"file": ("titles.csv", b"title\na\n", "text/csv")}}),
+    ],
+)
+@pytest.mark.parametrize("threshold", [-0.1, 1.1, "high"])
+def test_out_of_range_threshold_query_is_rejected(client, path, kwargs, threshold):
+    assert client.post(path, params={"threshold": threshold}, **kwargs).status_code == 422
+
+
+@pytest.mark.parametrize("body", [{"title": "a", "threshold": 2}, {"titles": [{"title": "a", "threshold": -1}]}])
+def test_out_of_range_threshold_in_the_body_is_rejected(client, body):
+    path = "/predict" if "title" in body else "/predict/batch"
+    assert client.post(path, json=body).status_code == 422

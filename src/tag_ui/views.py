@@ -5,12 +5,32 @@ from dataclasses import dataclass
 import pandas as pd
 
 TITLE_COLUMN = "title"
+THRESHOLD_COLUMN = "threshold"
 TAGS_COLUMN = "predicted tags"
+THRESHOLD_SEPARATOR = "|"
 
 
-def parse_titles(text: str) -> list[str]:
-    """One title per line: surrounding spaces stripped, blank lines dropped."""
-    return [line.strip() for line in text.splitlines() if line.strip()]
+@dataclass(frozen=True)
+class TitleLine:
+    title: str
+    threshold: float | None  # None: the model's own threshold
+
+
+def parse_line(line: str) -> TitleLine:
+    """`title` or `title | threshold`. When what follows the last `|` is not a number, it is part of the title.
+    The API checks that the threshold is between 0 and 1."""
+    title, sep, tail = line.rpartition(THRESHOLD_SEPARATOR)
+    if sep and title.strip():
+        try:
+            return TitleLine(title.strip(), float(tail.strip()))
+        except ValueError:
+            pass
+    return TitleLine(line.strip(), None)
+
+
+def parse_titles(text: str) -> list[TitleLine]:
+    """One title per line, optionally followed by `| threshold`: spaces stripped, blank lines dropped."""
+    return [parse_line(line) for line in text.splitlines() if line.strip()]
 
 
 def format_tags(tags: list[dict]) -> str:
@@ -19,10 +39,13 @@ def format_tags(tags: list[dict]) -> str:
 
 
 def results_table(predictions: list[dict]) -> pd.DataFrame:
-    """One row per title, in the API's order (which is the input order)."""
+    """One row per title, in the API's order (which is the input order), with the threshold applied to it."""
     return pd.DataFrame(
-        [{TITLE_COLUMN: p["title"], TAGS_COLUMN: format_tags(p["tags"])} for p in predictions],
-        columns=[TITLE_COLUMN, TAGS_COLUMN],
+        [
+            {TITLE_COLUMN: p["title"], THRESHOLD_COLUMN: p["threshold"], TAGS_COLUMN: format_tags(p["tags"])}
+            for p in predictions
+        ],
+        columns=[TITLE_COLUMN, THRESHOLD_COLUMN, TAGS_COLUMN],
     )
 
 

@@ -55,11 +55,16 @@ class ApiClient:
         """The `GET /models` payload: the default model's name and every model with its test metrics, best first."""
         return self._call("GET", "/models")
 
-    def predict(self, title: str, model: str) -> dict:
-        return self._call("POST", "/predict", params={"model": model}, json={"title": title})
+    def predict(self, title: str, model: str, threshold: float | None = None) -> dict:
+        """Without a threshold, the model's own decision threshold applies."""
+        params = {"model": model} if threshold is None else {"model": model, "threshold": threshold}
+        return self._call("POST", "/predict", params=params, json={"title": title})
 
-    def predict_batch(self, titles: list[str], model: str) -> dict:
-        return self._call("POST", "/predict/batch", params={"model": model}, json={"titles": titles})
+    def predict_batch(self, titles: list[str], model: str, thresholds: list[float | None] | None = None) -> dict:
+        """Each title can have its own threshold; None means the model's own."""
+        thresholds = thresholds or [None] * len(titles)
+        items = [t if th is None else {"title": t, "threshold": th} for t, th in zip(titles, thresholds, strict=True)]
+        return self._call("POST", "/predict/batch", params={"model": model}, json={"titles": items})
 
     def predict_file(self, content: bytes, filename: str, model: str) -> dict:
         files = {"file": (filename, content, "text/csv")}
