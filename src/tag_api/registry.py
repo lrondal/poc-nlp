@@ -17,9 +17,9 @@ logger = logging.getLogger(__name__)
 
 class Predictor(Protocol):
     kept_tags: list[str]
-    threshold: float
+    threshold: float  # the default decision threshold, from tagging_config.json
 
-    def predict(self, titles: list[str]) -> list[list[ScoredTag]]: ...
+    def predict(self, titles: list[str], thresholds: list[float | None] | None = None) -> list[list[ScoredTag]]: ...
 
 
 @dataclass(frozen=True)

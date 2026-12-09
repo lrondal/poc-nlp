@@ -1,7 +1,7 @@
-id,title
-1,How do I parse JSON in Python?
-2,jQuery click event not firing on dynamically added button
-3,NullReferenceException when binding a GridView in ASP.NET
-4,How to join two tables and group by date in MySQL
-5,UITableView cell height not updating on iPhone
-6,Segmentation fault when using pointers to struct in C
+id,title,threshold
+1,How do I parse JSON in Python?,
+2,jQuery click event not firing on dynamically added button,0.2
+3,NullReferenceException when binding a GridView in ASP.NET,
+4,How to join two tables and group by date in MySQL,0.5
+5,UITableView cell height not updating on iPhone,
+6,Segmentation fault when using pointers to struct in C,0.1

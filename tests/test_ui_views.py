@@ -1,14 +1,28 @@
-from tag_ui.views import model_choices, parse_titles, results_table, table_to_csv
+from tag_ui.views import TitleLine, model_choices, parse_titles, results_table, table_to_csv
 
 PREDICTIONS = [
-    {"title": "Parse JSON in Python", "tags": [{"tag": "python", "score": 0.912}, {"tag": "json", "score": 0.72}]},
-    {"title": "Center a div", "tags": [{"tag": "css", "score": 0.5}]},
+    {
+        "title": "Parse JSON in Python",
+        "threshold": 0.14,
+        "tags": [{"tag": "python", "score": 0.912}, {"tag": "json", "score": 0.72}],
+    },
+    {"title": "Center a div", "threshold": 0.5, "tags": [{"tag": "css", "score": 0.5}]},
 ]
 
 
 def test_parse_titles_strips_lines_and_drops_blank_ones():
     text = "  Parse JSON in Python  \n\n   \nCenter a div\r\n"
-    assert parse_titles(text) == ["Parse JSON in Python", "Center a div"]
+    assert parse_titles(text) == [TitleLine("Parse JSON in Python", None), TitleLine("Center a div", None)]
+
+
+def test_parse_titles_reads_an_optional_threshold_after_the_last_bar():
+    text = "Parse JSON | 0.3\nPipes a | b in bash\nOr | operator | 1\n| 0.5\n"
+    assert parse_titles(text) == [
+        TitleLine("Parse JSON", 0.3),
+        TitleLine("Pipes a | b in bash", None),
+        TitleLine("Or | operator", 1.0),
+        TitleLine("| 0.5", None),
+    ]
 
 
 def test_parse_titles_of_blank_text_is_empty():
@@ -17,21 +31,21 @@ def test_parse_titles_of_blank_text_is_empty():
 
 def test_results_table_has_one_row_per_title_in_input_order():
     table = results_table(PREDICTIONS)
-    assert list(table.columns) == ["title", "predicted tags"]
+    assert list(table.columns) == ["title", "threshold", "predicted tags"]
     assert table.to_dict("records") == [
-        {"title": "Parse JSON in Python", "predicted tags": "python (0.91), json (0.72)"},
-        {"title": "Center a div", "predicted tags": "css (0.50)"},
+        {"title": "Parse JSON in Python", "threshold": 0.14, "predicted tags": "python (0.91), json (0.72)"},
+        {"title": "Center a div", "threshold": 0.5, "predicted tags": "css (0.50)"},
     ]
 
 
 def test_table_to_csv_is_utf8_with_a_header_and_input_order():
-    table = results_table([{"title": "Échapper un caractère en C#", "tags": [{"tag": "c#", "score": 0.8}]}, *PREDICTIONS])
-    csv = table_to_csv(table).decode("utf-8")
+    first = {"title": "Échapper un caractère en C#", "threshold": 0.3, "tags": [{"tag": "c#", "score": 0.8}]}
+    csv = table_to_csv(results_table([first, *PREDICTIONS])).decode("utf-8")
     assert csv.splitlines() == [
-        "title,predicted tags",
-        "Échapper un caractère en C#,c# (0.80)",
-        'Parse JSON in Python,"python (0.91), json (0.72)"',
-        "Center a div,css (0.50)",
+        "title,threshold,predicted tags",
+        "Échapper un caractère en C#,0.3,c# (0.80)",
+        'Parse JSON in Python,0.14,"python (0.91), json (0.72)"',
+        "Center a div,0.5,css (0.50)",
     ]
 
 

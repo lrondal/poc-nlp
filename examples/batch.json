@@ -1,10 +1,10 @@
 {
   "titles": [
     "How do I parse JSON in Python?",
-    "jQuery click event not firing on dynamically added button",
+    {"title": "jQuery click event not firing on dynamically added button", "threshold": 0.2},
     "NullReferenceException when binding a GridView in ASP.NET",
-    "How to join two tables and group by date in MySQL",
+    {"title": "How to join two tables and group by date in MySQL", "threshold": 0.5},
     "UITableView cell height not updating on iPhone",
-    "Segmentation fault when using pointers to struct in C"
+    {"title": "Segmentation fault when using pointers to struct in C", "threshold": 0.1}
   ]
 }

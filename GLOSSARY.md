@@ -34,8 +34,13 @@ _Avoid_: Ground truth, target tags
 A model's confidence, between 0 and 1, that a given kept tag belongs to a title.
 _Avoid_: Probability, logit
 
+**Decision threshold**:
+The tag score a kept tag must reach to be predicted. Each model has its own, tuned on validation; a request or a single
+title can replace it.
+_Avoid_: Cut-off, confidence threshold
+
 **Predicted tags**:
-The kept tags whose tag score reaches the decision threshold, always containing at least the best-scored tag.
+The kept tags whose tag score reaches the decision threshold (at most five), always containing at least the best-scored tag.
 _Avoid_: Prediction, output
 
 **ML model**:

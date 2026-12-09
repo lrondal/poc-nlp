@@ -86,3 +86,18 @@ def test_api_url_defaults_to_localhost(monkeypatch):
 def test_api_url_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("API_URL", "http://api.example:9000/")
     assert api_url() == "http://api.example:9000"
+
+
+def test_predict_sends_the_threshold(api):
+    result = api.predict("Parse JSON", model="ml_model", threshold=0.8)
+    assert result["threshold"] == 0.8
+    assert [t["tag"] for t in result["tags"]] == ["python", "from-ml_model"]
+
+
+def test_predict_without_threshold_uses_the_model_threshold(api):
+    assert api.predict("Parse JSON", model="ml_model")["threshold"] == 0.5
+
+
+def test_predict_batch_sends_each_title_threshold(api):
+    result = api.predict_batch(["Parse JSON", "Parse JSON"], model="ml_model", thresholds=[0.8, None])
+    assert [p["threshold"] for p in result["predictions"]] == [0.8, 0.5]

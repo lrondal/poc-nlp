@@ -56,7 +56,7 @@ def show_model_details(model: dict) -> None:
     )
 
 
-def model_sidebar(client) -> str | None:
+def model_sidebar(client) -> dict | None:
     """The sidebar: model dropdown and the selected model's details. Returns the selected model, or None."""
     with st.sidebar:
         st.header("Model")
@@ -72,8 +72,9 @@ def model_sidebar(client) -> str | None:
             index=choices.default_index,
             format_func=choices.label,
         )
-        show_model_details(next(m for m in payload["models"] if m["name"] == name))
-        return name
+        model = next(m for m in payload["models"] if m["name"] == name)
+        show_model_details(model)
+        return model
 
 
 def call_api(request):
@@ -94,6 +95,7 @@ def show_model_name(result: dict) -> None:
 
 def show_single(result: dict) -> None:
     show_model_name(result)
+    st.caption(f"Decision threshold: {result['threshold']:.2f}")
     for tag in result["tags"]:  # best first
         st.badge(tag["tag"])
         st.progress(min(max(tag["score"], 0.0), 1.0), text=f"tag score {tag['score']:.2f}")
@@ -113,24 +115,41 @@ def show_table(result: dict, key: str) -> None:
     )
 
 
-def single_title_tab(client, model: str | None) -> None:
+def single_title_tab(client, model: dict | None) -> None:
     disabled = model is None
     with st.form("single_form", border=False):
         title = st.text_input("Title", key="single_title", disabled=disabled, placeholder="How do I parse JSON in Python?")
+        threshold = st.slider(
+            "Decision threshold",
+            min_value=0.0,
+            max_value=1.0,
+            value=float(model["threshold"]) if model else 0.5,
+            step=0.01,
+            key=f"single_threshold_{model['name'] if model else ''}",  # back to the model's own one on a model change
+            disabled=disabled,
+            help="Tags whose tag score reaches it are predicted (at most 5, at least the best one). "
+            "Starts at the selected model's own threshold.",
+        )
         submitted = st.form_submit_button("Predict tags", key="predict_single", disabled=disabled)
     if submitted and not disabled:
-        result = call_api(lambda: client.predict(title, model=model))
+        result = call_api(lambda: client.predict(title, model=model["name"], threshold=threshold))
         if result:
             show_single(result)
 
 
-def several_titles_tab(client, model: str | None) -> None:
+def several_titles_tab(client, model: dict | None) -> None:
     disabled = model is None
+    st.caption(
+        "One title per line. To give a title its own decision threshold, end its line with `| 0.3`; "
+        "otherwise the model's own threshold applies."
+    )
     with st.form("several_form", border=False):
         text = st.text_area("Titles, one per line", key="several_titles", disabled=disabled, height=200)
         submitted = st.form_submit_button("Predict tags", key="predict_several", disabled=disabled)
     if submitted and not disabled:
-        result = call_api(lambda: client.predict_batch(parse_titles(text), model=model))
+        lines = parse_titles(text)
+        titles, thresholds = [line.title for line in lines], [line.threshold for line in lines]
+        result = call_api(lambda: client.predict_batch(titles, model=model["name"], thresholds=thresholds))
         if result:
             show_table(result, "several")
 
@@ -148,15 +167,18 @@ def csv_preview(file) -> None:
     st.dataframe(preview, hide_index=True, width="stretch")
 
 
-def csv_file_tab(client, model: str | None) -> None:
+def csv_file_tab(client, model: dict | None) -> None:
     disabled = model is None
-    st.caption("A UTF-8 CSV file with a `title` column. Other columns are ignored.")
+    st.caption(
+        "A UTF-8 CSV file with a `title` column and an optional `threshold` column (a number between 0 and 1; "
+        "empty: the model's own threshold). Other columns are ignored."
+    )
     file = st.file_uploader("CSV file", type=["csv"], key="csv_file", disabled=disabled)
     if file is not None:
         csv_preview(file)
     clicked = st.button("Predict tags", key="predict_file", disabled=disabled or file is None)
     if clicked and file is not None and not disabled:
-        result = call_api(lambda: client.predict_file(file.getvalue(), file.name, model=model))
+        result = call_api(lambda: client.predict_file(file.getvalue(), file.name, model=model["name"]))
         if result:
             show_table(result, "file")
 
