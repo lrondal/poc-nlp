@@ -200,6 +200,11 @@ models" fetches the list again, for example after adding a model to the API. Thr
 Every request names the selected model, and the results say which model produced them. API errors (empty title, too many
 titles, CSV without a `title` column...) are shown with the API's explanation.
 
+**Look.** The interface has a blocky, pixel-art theme: grass and dirt background, stone buttons, tabs as hotbar slots,
+predicted tags as grass blocks and tag scores as experience bars. It is plain CSS in `src/tag_ui/theme.py` (pixel fonts
+from Google Fonts, monospace when offline) plus the accent colours in `.streamlit/config.toml`, which Streamlit reads
+when started from the repository root.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `API_URL` | `http://localhost:8000` | address of the prediction API |

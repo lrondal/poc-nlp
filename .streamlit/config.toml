@@ -1,0 +1,7 @@
+# Accent colours of the blocky theme (src/tag_ui/theme.py holds the rest). Read when Streamlit starts from the repo root.
+[theme]
+base = "light"
+primaryColor = "#5d9c3a"
+backgroundColor = "#c6c6c6"
+secondaryBackgroundColor = "#8b8b8b"
+textColor = "#3f3f3f"

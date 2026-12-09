@@ -180,3 +180,9 @@ def test_the_threshold_slider_follows_the_selected_model():
     at = run_app(FakeApiClient())
     at.sidebar.selectbox[0].select("ml_model").run()
     assert at.slider(key="single_threshold_ml_model").value == 0.31
+
+
+def test_the_blocky_theme_is_injected_in_the_page():
+    at = run_app(FakeApiClient())
+    styles = " ".join(str(h.proto.body) for h in at.get("html"))
+    assert "<style>" in styles and "Press Start 2P" in styles

@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from tag_ui.client import ApiClient, ApiRejectedError, ApiUnreachableError, api_url
+from tag_ui.theme import apply_theme
 from tag_ui.views import ModelChoices, model_choices, parse_titles, results_table, table_to_csv
 
 START_API_COMMAND = "uv run uvicorn tag_api.main:app"
@@ -184,8 +185,9 @@ def csv_file_tab(client, model: dict | None) -> None:
 
 
 def render(client) -> None:
-    st.set_page_config(page_title="Stack Overflow tag prediction", page_icon="🏷️")
-    st.title("Stack Overflow tag prediction")
+    st.set_page_config(page_title="Stack Overflow tag prediction", page_icon="⛏️")
+    apply_theme()
+    st.title("⛏️ Stack Overflow tag prediction")
     st.caption("Paste titles of Stack Overflow posts and get their predicted tags from the model of your choice.")
     model = model_sidebar(client)
     single, several, csv_file = st.tabs(["Single title", "Several titles", "CSV file"])
