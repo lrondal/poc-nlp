@@ -166,6 +166,34 @@ The ML model is loaded with scikit-learn 1.6.1, the version it was trained with,
 
 Tests (`uv run pytest`) use fake models, plus one test per real model that is skipped when its folder under `models/` is absent.
 
+## Web interface
+
+A [Streamlit](https://streamlit.io/) app (`src/tag_ui/`) to test the models without curl. It is a client of the API:
+it loads no model itself, so the decision rule, the batch limit and the CSV checks are the API's. Start the API, then
+the interface in a second terminal:
+
+```bash
+uv run uvicorn tag_api.main:app
+uv run streamlit run src/tag_ui/app.py
+```
+
+The sidebar lists the models the API has loaded, labelled with their test micro-F1, with the default (best) model
+preselected, and shows the selected model's description, threshold, number of kept tags and test metrics. "Refresh
+models" fetches the list again, for example after adding a model to the API. Three tabs:
+
+- **Single title**: the predicted tags as badges, each with its tag score as a bar.
+- **Several titles**: one title per line (blank lines are ignored); the results come as a table, in input order,
+  downloadable as CSV.
+- **CSV file**: a UTF-8 CSV with a `title` column, previewed and then sent as is to `/predict/batch/file`; same table
+  and download.
+
+Every request names the selected model, and the results say which model produced them. API errors (empty title, too many
+titles, CSV without a `title` column...) are shown with the API's explanation.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `API_URL` | `http://localhost:8000` | address of the prediction API |
+
 ## Data
 
 Stack Overflow content is licensed under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/) by Stack Exchange, Inc. and its contributors.
