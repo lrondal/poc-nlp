@@ -6,11 +6,13 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.165.2",
+    "httpx>=0.29.0",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pandas>=3.1.2",
     "python-multipart>=0.0.34",
     "scikit-learn==1.6.1",
+    "streamlit>=1.68.0",
     "torch>=2.15.0",
     "transformers>=5.27.0",
     "uvicorn>=0.56.0",
@@ -18,7 +20,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "ipykernel>=7.4.0",
     "jupyterlab>=4.6.7",
     "pytest>=9.2.0",
@@ -29,7 +30,7 @@ requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "tag_api"
+module-name = ["tag_api", "tag_ui"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
