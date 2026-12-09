@@ -1,0 +1,30 @@
+# Render Blueprint: the prediction API and the web interface, two web services built from the same Dockerfile.
+# The SERVICE environment variable picks what the container runs (see the end of the Dockerfile).
+services:
+  - type: web
+    name: poc-nlp-api
+    runtime: docker
+    plan: free # 512 MB of RAM: enough for the ML model only (the DL model needs ~1 GB, Standard plan)
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: SERVICE
+        value: api
+      - key: MODELS # Render passes it to the Docker build as a build argument: only the ML model goes in the image
+        value: tfidf_logreg_tag_predictor
+      - key: MAX_BATCH_SIZE
+        value: "50"
+
+  - type: web
+    name: poc-nlp-ui
+    runtime: docker
+    plan: free # loads no model: 512 MB is enough
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: SERVICE
+        value: ui
+      - key: API_URL # public address of the API service, e.g. https://poc-nlp-api.onrender.com
+        sync: false

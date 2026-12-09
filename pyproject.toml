@@ -34,3 +34,12 @@ module-name = ["tag_api", "tag_ui"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# On Linux (the Docker image), take the CPU build of PyTorch: the PyPI one pulls several GB of CUDA libraries.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
