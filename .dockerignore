@@ -1,0 +1,10 @@
+.git
+.venv
+.claude
+models
+models.zip
+data
+notebooks
+tests
+**/__pycache__
+.ipynb_checkpoints

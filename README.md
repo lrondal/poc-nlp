@@ -209,6 +209,29 @@ when started from the repository root.
 |---|---|---|
 | `API_URL` | `http://localhost:8000` | address of the prediction API |
 
+## Docker and deployment on Render
+
+The [`Dockerfile`](Dockerfile) builds one image for both services. It downloads `models.zip` from the release while
+building (no need to have `models/` locally), installs the dependencies pinned in `uv.lock` (CPU build of PyTorch on
+Linux) and listens on `$PORT` (default `8000`). The `SERVICE` variable picks what it runs: `api` (default) or `ui`.
+
+```bash
+docker build -t poc-nlp .
+docker network create poc-nlp
+docker run --rm --name api --network poc-nlp -p 8000:8000 poc-nlp
+docker run --rm --network poc-nlp -p 8501:8501 -e SERVICE=ui -e PORT=8501 -e API_URL=http://api:8000 poc-nlp
+```
+
+Build argument `MODELS` (folders to keep, separated by spaces, default both): the DL model needs about 1 GB of RAM,
+so on a 512 MB instance build with `--build-arg MODELS=tfidf_logreg_tag_predictor` (ML model only).
+
+[`render.yaml`](render.yaml) is a Render Blueprint declaring the two web services on the Free plan: `poc-nlp-api`, built
+with the ML model only (Render passes its `MODELS` environment variable to the build; remove it and pick the Standard
+plan, 2 GB, to serve the DL model too), and `poc-nlp-ui`. Free services sleep after 15 minutes without traffic: the
+first request after that takes about a minute. On Render: *New → Blueprint*, pick this repository, give `API_URL` the API's public
+address (`https://poc-nlp-api.onrender.com`, shown on the API service's page), then *Apply*. Every push to `main`
+redeploys both services.
+
 ## Data
 
 Stack Overflow content is licensed under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/) by Stack Exchange, Inc. and its contributors.
