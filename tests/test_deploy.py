@@ -79,7 +79,7 @@ def test_summary_links_the_run_and_the_release():
     assert f"[release `model-{NAME}`]({RELEASE_URL})" in body
 
 
-def _model_folder(parent, name: str, config: dict):
+def model_folder(parent, name: str, config: dict):
     folder = parent / name
     folder.mkdir(parents=True)
     (folder / "tagging_config.json").write_text(json.dumps(config))
@@ -87,15 +87,15 @@ def _model_folder(parent, name: str, config: dict):
 
 
 def deploy_summary_command(tmp_path, *options: str) -> list[str]:
-    new = _model_folder(tmp_path / "trained", NAME, NEW)
-    _model_folder(tmp_path / "deployed", "tfidf_logreg-v1", V1)
+    new = model_folder(tmp_path / "trained", NAME, NEW)
+    model_folder(tmp_path / "deployed", "tfidf_logreg-v1", V1)
     return [
         "deploy-summary", str(new), "--deployed-dir", str(tmp_path / "deployed"), "--memory-limit-mb", "400",
         "--run-url", RUN_URL, "--release-url", RELEASE_URL, *options,
     ]
 
 
-def test_deploy_summary_command_prints_the_summary_of_a_model_folder(tmp_path, capsys):
+def test_deploy_summary_command_prints_the_summary_of_amodel_folder(tmp_path, capsys):
     main(deploy_summary_command(tmp_path, "--memory-mib", "312"))
     assert capsys.readouterr().out == summary(312) + "\n"
 

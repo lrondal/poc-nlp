@@ -341,18 +341,20 @@ These scores come from the v2 test set and are not directly comparable with the 
 
 The [`train`](.github/workflows/train.yml) workflow trains a model on GitHub's CPU runners, publishes it and proposes
 to deploy it, without any local setup. Start it from the **Actions** tab: *train → Run workflow*, fill in the inputs,
-then *Run workflow* (or `gh workflow run train.yml -f algo=linearsvc -f suffix=c05 -f C=0.5`).
+then *Run workflow* (or `gh workflow run train.yml -f algo=linearsvc -f suffix=c05 -f C=0.5`). Start it from `main`:
+the deploy PR always targets `main`. It opens that PR with the workflow's own `GITHUB_TOKEN`, which needs *Settings →
+Actions → General → Allow GitHub Actions to create and approve pull requests* to be ticked once in the repository.
 
 | Input | Default | What it does |
 |---|---|---|
 | `algo` | `logreg` | classifier after TF-IDF: `logreg`, `linearsvc` or `complementnb` (see above) |
-| `suffix` | empty | added to the model name, `<algo>-<suffix>-YYYYMMDD-HHMM`; at most 40 letters, digits, `.`, `_` or `-` |
+| `suffix` | empty | added to the model name, `<algo>-<suffix>-YYYYMMDD-HHMM`; at most 40 letters, digits, `.`, `_` or `-`, no `..` |
 | `train_size` | `0` | training posts sampled from `train.csv`; `0` keeps them all |
 | `max_features` | `50000` | TF-IDF vocabulary size |
 | `ngram_max` | `1` | longest word n-gram, `1` or `2` |
 | `C` | empty | regularisation of `logreg` (default 10) and `linearsvc` (default 1); ignored by `complementnb` |
 | `alpha` | empty | smoothing of `complementnb` (default 1); ignored by the others |
-| `memory_limit_mb` | `400` | highest API resident memory accepted (Render Free gives 512 MB) |
+| `memory_limit_mb` | `400` | highest API resident memory accepted, in whole MiB (Render Free gives 512 MB) |
 
 The job (a few minutes with the defaults):
 
@@ -360,7 +362,8 @@ The job (a few minutes with the defaults):
 2. publishes the model as release `model-<name>` with `<name>.zip` (`scripts/publish_model.sh`); the notes give its
    test metrics, data version and every input. There is **no quality gate**: the model is published whatever its score;
 3. builds the image with the deployed models plus the new one and measures the API's memory
-   (`scripts/check_memory.sh`). It runs here because a PR opened by the workflow does not trigger `memory.yml`;
+   (`scripts/check_memory.sh`). It runs here because a PR opened by the workflow triggers no workflow, neither
+   `memory.yml` nor `tests.yml`;
 4. pushes branch `deploy/<name>`, which adds `<name>` to `deployed_models.txt`, and opens a PR. Its description and
    the job's summary compare the new model's test metrics with the deployed models', give the memory measurement
    against the limit and link the run and the release.

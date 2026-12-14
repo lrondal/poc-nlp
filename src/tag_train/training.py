@@ -31,7 +31,8 @@ from tag_train.dataset import DATA_VERSION
 VALIDATION_SHARE = 0.1
 THRESHOLD_GRID = np.arange(0.05, 0.95, 0.01)
 TOKEN_PATTERN = r"(?u)\.?[\w#+]+(?:[.\-][\w#+]+)*"  # keeps tags such as c#, c++, .net and asp.net-mvc whole
-SUFFIX_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")  # the name is also a release tag and a branch name
+# The name is also a release tag and a branch name, where git refuses ".."
+SUFFIX_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?!\.)){0,39}")
 
 
 
@@ -85,7 +86,7 @@ class TrainOptions:
         if self.suffix is not None and not SUFFIX_PATTERN.fullmatch(self.suffix):
             raise ValueError(
                 f"invalid suffix '{self.suffix}': at most 40 letters, digits, '.', '_' or '-', not starting with '.', "
-                "'_' or '-'"
+                "'_' or '-', without '..'"
             )
         algo = ALGOS[self.algo]
         other = "alpha" if algo.regularisation == "C" else "C"

@@ -10,6 +10,16 @@ def _number(value: float | None, spec: str) -> str:
     return "–" if value is None else format(value, spec)
 
 
+def metric_cells(config: dict) -> list[str]:
+    """The test metrics of a `tagging_config.json`, then its threshold, as table cells ("–" when missing)."""
+    results = config.get("test_results") or {}
+    return [*(_number(results.get(key), ".3f") for key, _ in METRICS), _number(config.get("threshold"), ".2f")]
+
+
+def hyperparameter_list(hyperparameters: dict) -> str:
+    return ", ".join(f"`{key}={value}`" for key, value in hyperparameters.items())
+
+
 def release_notes(name: str, config: dict) -> str:
     """Markdown notes from a `tagging_config.json`; whatever the config lacks is left out."""
     lines = [f"Model `{name}`" + (f": {config['model']}." if config.get("model") else "."), ""]
@@ -20,7 +30,7 @@ def release_notes(name: str, config: dict) -> str:
     if config.get("algo"):
         lines.append(f"- Algorithm: `{config['algo']}`")
     if config.get("hyperparameters"):
-        lines.append("- Hyperparameters: " + ", ".join(f"`{k}={v}`" for k, v in config["hyperparameters"].items()))
+        lines.append("- Hyperparameters: " + hyperparameter_list(config["hyperparameters"]))
     lines.append(f"- Kept tags: {len(config.get('kept_tags', []))}")
     results = config.get("test_results")
     if results:
@@ -30,8 +40,7 @@ def release_notes(name: str, config: dict) -> str:
             "",
             "| " + " | ".join(label for _, label in METRICS) + " | Threshold |",
             "|---" * (len(METRICS) + 1) + "|",
-            "| " + " | ".join(_number(results.get(key), ".3f") for key, _ in METRICS)
-            + f" | {_number(config.get('threshold'), '.2f')} |",
+            "| " + " | ".join(metric_cells(config)) + " |",
         ]
     lines += [
         "",
@@ -40,6 +49,10 @@ def release_notes(name: str, config: dict) -> str:
     return "\n".join(lines)
 
 
+def read_config(folder: Path) -> dict:
+    """The `tagging_config.json` of a model folder."""
+    return json.loads((folder / "tagging_config.json").read_text(encoding="utf-8"))
+
+
 def folder_release_notes(folder: Path) -> str:
-    config = json.loads((folder / "tagging_config.json").read_text(encoding="utf-8"))
-    return release_notes(folder.name, config)
+    return release_notes(folder.name, read_config(folder))

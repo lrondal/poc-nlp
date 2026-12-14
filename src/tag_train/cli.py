@@ -62,19 +62,18 @@ def _release_notes(args: argparse.Namespace) -> None:
 
 
 def _deploy_summary(args: argparse.Namespace) -> None:
-    from tag_train.deploy import deploy_summary, deploy_title, read_config, read_deployed_configs
+    from tag_train.deploy import deploy_summary, deploy_title, read_deployed_configs
+    from tag_train.release import read_config
 
     name = args.folder.name
     if args.title:
         print(deploy_title(name, args.memory_mib, args.memory_limit_mb))
         return
-    deployed = read_deployed_configs(args.deployed_dir) if args.deployed_dir else {}
-    deployed.pop(name, None)
     print(
         deploy_summary(
             name,
             read_config(args.folder),
-            deployed,
+            read_deployed_configs(args.deployed_dir),
             memory_mib=args.memory_mib,
             limit_mb=args.memory_limit_mb,
             run_url=args.run_url,
@@ -123,7 +122,7 @@ def main(argv: list[str] | None = None) -> None:
 
     deploy = commands.add_parser("deploy-summary", help="print the description (or title) of a model's deploy PR")
     deploy.add_argument("folder", type=Path, help="the new model folder, with a tagging_config.json")
-    deploy.add_argument("--deployed-dir", type=Path, help="folder holding the deployed model folders")
+    deploy.add_argument("--deployed-dir", type=Path, required=True, help="folder holding the deployed model folders")
     deploy.add_argument("--memory-mib", type=_optional_int, default=None, help="measured memory; empty: not measured")
     deploy.add_argument("--memory-limit-mb", type=int, default=400, help="(default: %(default)s)")
     deploy.add_argument("--run-url", default="", help="URL of the workflow run")

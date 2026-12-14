@@ -3,7 +3,9 @@
 #
 # No quality gate: the model is always published. When the memory check fails, the PR is still opened, with its title
 # prefixed [OVER MEMORY LIMIT] (or [MEMORY CHECK FAILED] when nothing could be measured), and the job fails.
-# The memory check runs here because PRs opened with GITHUB_TOKEN do not trigger memory.yml.
+# The memory check runs here because PRs opened with GITHUB_TOKEN trigger no workflow (neither memory.yml nor
+# tests.yml). The deploy PR always targets main, whatever branch the workflow is started from.
+# Needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
 name: train
 
 on:
@@ -15,7 +17,7 @@ on:
         options: [logreg, linearsvc, complementnb]
         default: logreg
       suffix:
-        description: "Optional, added to the model name: <algo>-<suffix>-YYYYMMDD-HHMM (letters, digits, '.', '_', '-')"
+        description: "Optional, added to the model name: <algo>-<suffix>-YYYYMMDD-HHMM (at most 40 letters, digits, '.', '_', '-')"
         type: string
         required: false
         default: ""
@@ -43,7 +45,7 @@ on:
         required: false
         default: ""
       memory_limit_mb:
-        description: Highest API resident memory accepted (Render Free gives 512 MB)
+        description: Highest API resident memory accepted, in whole MiB (Render Free gives 512 MB)
         type: number
         default: 400
 
@@ -65,10 +67,21 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      - name: Check the memory limit
+        run: |
+          if ! [[ "$MEMORY_LIMIT_MB" =~ ^[0-9]+$ ]]; then
+            echo "::error::memory_limit_mb must be a whole number of MiB, got '$MEMORY_LIMIT_MB'"
+            exit 1
+          fi
       - run: uv sync --frozen
 
+      # Everything that can fail for reasons unrelated to the model comes before the release is published, so that a
+      # published model always gets its deploy PR.
       - name: Download the data-v2 dataset
         run: gh release download data-v2 -D "$RUNNER_TEMP/data-v2"
+
+      - name: Download the deployed models, to compare their metrics
+        run: uv run python scripts/download_models.py deployed_models.txt "$RUNNER_TEMP/deployed"
 
       - name: Train
         id: train
@@ -99,9 +112,6 @@ jobs:
           NAME: ${{ steps.train.outputs.name }}
         run: scripts/publish_model.sh "$RUNNER_TEMP/trained" "$NAME"
 
-      - name: Download the deployed models, to compare their metrics
-        run: uv run python scripts/download_models.py deployed_models.txt "$RUNNER_TEMP/deployed"
-
       - name: Measure the API's memory with the deployed models and the new one
         id: memory
         continue-on-error: true # the PR is opened anyway, with a warning title; the last step fails the job
@@ -111,7 +121,6 @@ jobs:
         env:
           NAME: ${{ steps.train.outputs.name }}
           MEMORY_MIB: ${{ steps.memory.outputs.memory_mib }}
-          BASE: ${{ github.ref_name }}
         run: |
           branch="deploy/$NAME"
           release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/model-$NAME"
@@ -124,13 +133,14 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
+          git fetch origin main
+          git switch -c "$branch" origin/main
           sed -i -e '$a\' deployed_models.txt # end the last line before appending
           echo "$NAME" >> deployed_models.txt
           git add deployed_models.txt
           git commit -m "Deploy model $NAME"
           git push origin "$branch"
-          pr_url=$(gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr_body.md")
+          pr_url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr_body.md")
           { echo; echo "- deploy PR: $pr_url"; } >> "$GITHUB_STEP_SUMMARY"
           echo "Opened $pr_url"
 
