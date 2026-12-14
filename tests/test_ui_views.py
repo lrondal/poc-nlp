@@ -1,4 +1,4 @@
-from tag_ui.views import TitleLine, model_choices, parse_titles, results_table, table_to_csv
+from tag_ui.views import TitleLine, model_choices, model_metadata_lines, model_summary, parse_titles, results_table, table_to_csv
 
 PREDICTIONS = [
     {
@@ -71,3 +71,41 @@ def test_model_choices_label_each_model_with_its_micro_f1_and_preselect_the_defa
 def test_model_choices_preselect_the_default_wherever_it_is_listed():
     payload = {"default": "b", "models": [{"name": "a", "test_results": None}, {"name": "b", "test_results": None}]}
     assert model_choices(payload).default_index == 1
+
+
+def test_model_summary_shows_micro_f1_data_version_training_date_and_algorithm():
+    model = {
+        "name": "logreg-20261214-1530",
+        "test_results": {"micro_f1": 0.5251, "macro_f1": 0.45},
+        "data_version": "v2",
+        "trained_at": "2026-12-14T15:30:00+00:00",
+        "algo": "logreg",
+    }
+    assert model_summary(model) == "micro-F1 0.525 · data v2 · 2026-12-14 · logreg"
+
+
+def test_model_summary_leaves_out_missing_fields():
+    assert model_summary({"name": "m", "test_results": None, "data_version": "v1", "algo": None}) == "data v1"
+    assert model_summary({"name": "m", "test_results": {"micro_f1": 0.5}}) == "micro-F1 0.500"
+    assert model_summary({"name": "m", "test_results": None}) == ""
+
+
+def test_model_choices_label_each_model_with_its_summary():
+    payload = {
+        "default": "tfidf_logreg-v1",
+        "models": [
+            {
+                "name": "tfidf_logreg-v1",
+                "test_results": {"micro_f1": 0.532},
+                "data_version": "v1",
+                "trained_at": "2026-12-08T15:27:32+00:00",
+                "algo": "logreg",
+            },
+        ],
+    }
+    assert model_choices(payload).label("tfidf_logreg-v1") == "tfidf_logreg-v1 (micro-F1 0.532 · data v1 · 2026-12-08 · logreg)"
+
+
+def test_model_metadata_lines_name_each_known_field():
+    model = {"data_version": "v2", "trained_at": "2026-12-14T15:30:00+00:00", "algo": None}
+    assert model_metadata_lines(model) == ["Data version: v2", "Trained on: 2026-12-14"]

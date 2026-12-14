@@ -40,6 +40,7 @@ module-name = ["tag_api", "tag_ui", "tag_train"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["scripts"]  # the stand-alone scripts (download_models.py) are tested too
 
 # On Linux (the Docker image), take the CPU build of PyTorch: the PyPI one pulls several GB of CUDA libraries.
 [tool.uv.sources]

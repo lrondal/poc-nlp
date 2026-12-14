@@ -15,6 +15,9 @@ MODELS = {
             "threshold": 0.14,
             "kept_tags": 120,
             "test_results": {"micro_f1": 0.551, "macro_f1": 0.42, "p@1": 0.71, "r@3": 0.66},
+            "data_version": None,
+            "trained_at": None,
+            "algo": None,
             "is_default": True,
         },
         {
@@ -23,6 +26,9 @@ MODELS = {
             "threshold": 0.31,
             "kept_tags": 120,
             "test_results": {"micro_f1": 0.53, "macro_f1": 0.4, "p@1": 0.7, "r@3": 0.6},
+            "data_version": "v1",
+            "trained_at": "2026-12-08T15:27:32+00:00",
+            "algo": "logreg",
             "is_default": False,
         },
     ],
@@ -94,7 +100,10 @@ def shown_text(at: AppTest) -> str:
 def test_the_dropdown_lists_the_api_models_with_the_default_preselected():
     at = run_app(FakeApiClient())
     dropdown = at.sidebar.selectbox[0]
-    assert dropdown.options == ["dl_model (micro-F1 0.551)", "ml_model (micro-F1 0.530)"]
+    assert dropdown.options == [
+        "dl_model (micro-F1 0.551)",
+        "ml_model (micro-F1 0.530 · data v1 · 2026-12-08 · logreg)",
+    ]
     assert dropdown.value == "dl_model"
     assert "Fine-tuned DistilBERT" in shown_text(at)
 
@@ -132,6 +141,16 @@ def test_the_selected_model_is_sent_to_the_api():
     at.button(key="predict_single").click().run()
     assert client.calls == [("predict", "Parse JSON", "ml_model", 0.31)]
     assert "TF-IDF + logistic regression" in shown_text(at)
+
+
+def test_the_model_details_show_its_data_version_training_date_and_algorithm():
+    at = run_app(FakeApiClient())
+    assert "Data version" not in shown_text(at)  # the default model has no metadata: nothing shown
+    at.sidebar.selectbox[0].select("ml_model").run()
+    text = shown_text(at)
+    assert "Data version: v1" in text
+    assert "Trained on: 2026-12-08" in text
+    assert "Algorithm: logreg" in text
 
 
 def test_an_api_rejection_shows_its_detail():

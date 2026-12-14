@@ -8,7 +8,7 @@ import streamlit as st
 
 from tag_ui.client import ApiClient, ApiRejectedError, ApiUnreachableError, api_url
 from tag_ui.theme import apply_theme
-from tag_ui.views import ModelChoices, model_choices, parse_titles, results_table, table_to_csv
+from tag_ui.views import ModelChoices, model_choices, model_metadata_lines, parse_titles, results_table, table_to_csv
 
 START_API_COMMAND = "uv run uvicorn tag_api.main:app"
 CSV_PREVIEW_ROWS = 5
@@ -46,7 +46,9 @@ def load_choices(client) -> tuple[dict, ModelChoices] | None:
 
 def show_model_details(model: dict) -> None:
     st.markdown(f"**{model['description']}**")
-    st.markdown(f"Decision threshold: {model['threshold']:.2f}  \nKept tags: {model['kept_tags']}")
+    lines = [f"Decision threshold: {model['threshold']:.2f}", f"Kept tags: {model['kept_tags']}"]
+    lines += model_metadata_lines(model)
+    st.markdown("  \n".join(lines))
     results = model.get("test_results")
     if not results:
         st.caption("No test metrics for this model.")

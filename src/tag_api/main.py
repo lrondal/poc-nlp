@@ -119,6 +119,9 @@ class ModelOut(BaseModel):
     threshold: float
     kept_tags: int
     test_results: dict[str, float] | None
+    data_version: str | None  # dataset the model was trained on, e.g. "v1" or "v2"
+    trained_at: str | None  # ISO 8601, UTC
+    algo: str | None  # e.g. "logreg"
     is_default: bool
 
 
@@ -196,6 +199,7 @@ def create_app(settings: Settings | None = None, loaders: list[ModelLoader] | No
                     threshold=m.predictor.threshold,
                     kept_tags=len(m.predictor.kept_tags),
                     test_results=m.config.get("test_results"),
+                    **m.metadata,
                     is_default=i == 0,
                 )
                 for i, m in enumerate(ranked)

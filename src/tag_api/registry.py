@@ -15,6 +15,8 @@ from tag_api.predictor import MODELS_RELEASE_URL, SklearnTagPredictor, TagPredic
 
 logger = logging.getLogger(__name__)
 
+METADATA_FIELDS = ("data_version", "trained_at", "algo")  # optional in tagging_config.json
+
 
 class Predictor(Protocol):
     kept_tags: list[str]
@@ -38,6 +40,11 @@ class LoadedModel:
     @property
     def micro_f1(self) -> float | None:
         return (self.config.get("test_results") or {}).get("micro_f1")
+
+    @property
+    def metadata(self) -> dict[str, str | None]:
+        """Data version, training date and algorithm; None when missing or not a string (older model folders)."""
+        return {key: value if isinstance(value := self.config.get(key), str) else None for key in METADATA_FIELDS}
 
 
 class NoModelLoadedError(RuntimeError):
@@ -71,8 +78,9 @@ def load_models(models_dir: Path, loaders: list[ModelLoader]) -> list[LoadedMode
     if not models:
         reasons = "; ".join(skipped) or "no model folder"
         raise NoModelLoadedError(
-            f"No model could be loaded from '{models_dir}': {reasons}. Download models.zip from "
-            f"{MODELS_RELEASE_URL} and unzip it at the repository root, or point MODELS_DIR to the models folder."
+            f"No model could be loaded from '{models_dir}': {reasons}. Download the models listed in "
+            f"deployed_models.txt with `python scripts/download_models.py` (each one is a release of "
+            f"{MODELS_RELEASE_URL}), or point MODELS_DIR to a folder of model folders."
         )
     return rank(models)
 

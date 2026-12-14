@@ -62,12 +62,14 @@ def models_dir(tmp_path):
 @pytest.fixture
 def client(models_dir):
     add_model(models_dir, "ml_model", micro_f1=0.53, threshold=0.31)
-    add_model(models_dir, "dl_model", micro_f1=0.55, threshold=0.14)
+    add_model(
+        models_dir, "dl_model", micro_f1=0.55, threshold=0.14, data_version="v2", trained_at="2026-12-14T15:30:00+00:00", algo="logreg"
+    )
     with make_client(models_dir) as client:
         yield client
 
 
-def test_models_lists_every_loaded_model_with_its_metrics(client):
+def test_models_lists_every_loaded_model_with_its_metrics_and_metadata(client):
     assert client.get("/models").json() == {
         "default": "dl_model",
         "models": [
@@ -77,6 +79,9 @@ def test_models_lists_every_loaded_model_with_its_metrics(client):
                 "threshold": 0.14,
                 "kept_tags": 2,
                 "test_results": {"micro_f1": 0.55, "macro_f1": 0.4, "p@1": 0.6, "r@3": 0.7},
+                "data_version": "v2",
+                "trained_at": "2026-12-14T15:30:00+00:00",
+                "algo": "logreg",
                 "is_default": True,
             },
             {
@@ -85,6 +90,9 @@ def test_models_lists_every_loaded_model_with_its_metrics(client):
                 "threshold": 0.31,
                 "kept_tags": 2,
                 "test_results": {"micro_f1": 0.53, "macro_f1": 0.4, "p@1": 0.6, "r@3": 0.7},
+                "data_version": None,
+                "trained_at": None,
+                "algo": None,
                 "is_default": False,
             },
         ],
@@ -235,6 +243,13 @@ def test_models_without_metrics_rank_last_and_ties_are_broken_by_name(models_dir
         assert client.get("/models").json()["models"][-1]["test_results"] is None
 
 
+def test_models_report_unreadable_metadata_as_missing(models_dir):
+    add_model(models_dir, "odd_model", micro_f1=0.5, data_version=2, trained_at=None, algo=["logreg"])
+    with make_client(models_dir) as client:
+        [model] = client.get("/models").json()["models"]
+    assert (model["data_version"], model["trained_at"], model["algo"]) == (None, None, None)
+
+
 def failing_load(folder: Path):
     raise OSError("corrupt weights")
 
@@ -257,13 +272,13 @@ def test_invalid_folders_are_skipped_and_the_others_still_load(models_dir):
 def test_startup_fails_when_no_model_can_be_loaded(models_dir):
     (models_dir / "no_config").mkdir(parents=True)
     (add_model(models_dir, "unknown_kind") / MARKER).unlink()
-    with pytest.raises(RuntimeError, match=r"no_config.*unknown_kind.*releases/tag/v1\.0\.0"):
+    with pytest.raises(RuntimeError, match=r"no_config.*unknown_kind.*scripts/download_models\.py"):
         with make_client(models_dir):
             pass
 
 
 def test_startup_fails_when_the_models_directory_is_missing(models_dir):
-    with pytest.raises(RuntimeError, match="v1.0.0"):
+    with pytest.raises(RuntimeError, match="deployed_models.txt"):
         with make_client(models_dir):
             pass
 

@@ -56,3 +56,19 @@ _Avoid_: Baseline, classic model
 **DL model**:
 The deep-learning approach: a pre-trained language model fine-tuned to score every kept tag at once.
 _Avoid_: Neural model, transformer, BERT
+
+## Deployment
+
+**Data version**:
+The dataset a model was trained and tested on: `v1` (the original CSV) or `v2` (the `data-v2` release). Test scores
+are only comparable between models of the same data version.
+_Avoid_: Dataset version, model version
+
+**Model release**:
+The GitHub release `model-<name>` that publishes one model folder as `<name>.zip`, with its metrics in the notes.
+Never overwritten.
+_Avoid_: Model zip, artifact
+
+**Deployed model**:
+A model listed in `deployed_models.txt`, hence included in the Docker image and served on Render.
+_Avoid_: Production model, live model
