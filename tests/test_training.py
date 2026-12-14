@@ -166,3 +166,10 @@ def test_data_version_is_read_from_the_manifest(data_dir, tmp_path):
     train(data_dir, tmp_path / "models", "--algo", "complementnb")
     config = json.loads((only_model_folder(tmp_path / "models") / "tagging_config.json").read_text())
     assert config["data_version"] == "v3"
+
+
+@pytest.mark.parametrize("suffix", ["two words", "a/b", "-leading-dash", "x" * 41, "quo'te", "a..b"])
+def test_suffix_must_be_usable_in_a_release_tag_and_a_branch_name(data_dir, tmp_path, suffix):
+    with pytest.raises(SystemExit):
+        train(data_dir, tmp_path / "models", "--algo", "logreg", "--suffix", suffix)
+    assert not (tmp_path / "models").exists()
