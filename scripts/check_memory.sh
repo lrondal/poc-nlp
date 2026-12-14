@@ -52,7 +52,7 @@ for model in $models; do
     echo "Predicted one title with $model"
 done
 
-# MemUsage looks like "123.4MiB / 7.6GiB"
+# MemUsage (the container's memory use, as Render counts it) looks like "123.4MiB / 7.6GiB"
 usage=$(docker stats --no-stream --format '{{.MemUsage}}' "$container" | cut -d/ -f1 | tr -d ' ')
 memory_mib=$(echo "$usage" | awk '
     /GiB$/ { printf "%.0f", $0 * 1024; next }
@@ -60,6 +60,11 @@ memory_mib=$(echo "$usage" | awk '
     /KiB$/ { printf "%.0f", $0 / 1024; next }
     /B$/   { printf "%.0f", $0 / 1048576; next }
 ')
+
+if [ -z "$memory_mib" ]; then
+    echo "error: cannot read the container's memory from docker stats: '$usage'" >&2
+    exit 1
+fi
 
 verdict="OK"
 [ "$memory_mib" -le "$limit" ] || verdict="ABOVE THE LIMIT"

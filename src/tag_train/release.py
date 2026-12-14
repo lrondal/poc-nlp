@@ -6,6 +6,10 @@ from pathlib import Path
 METRICS = (("micro_f1", "micro-F1"), ("macro_f1", "macro-F1"), ("p@1", "P@1"), ("r@3", "R@3"))
 
 
+def _number(value: float | None, spec: str) -> str:
+    return "–" if value is None else format(value, spec)
+
+
 def release_notes(name: str, config: dict) -> str:
     """Markdown notes from a `tagging_config.json`; whatever the config lacks is left out."""
     lines = [f"Model `{name}`" + (f": {config['model']}." if config.get("model") else "."), ""]
@@ -17,7 +21,7 @@ def release_notes(name: str, config: dict) -> str:
         lines.append(f"- Algorithm: `{config['algo']}`")
     if config.get("hyperparameters"):
         lines.append("- Hyperparameters: " + ", ".join(f"`{k}={v}`" for k, v in config["hyperparameters"].items()))
-    lines.append(f"- Kept tags: {len(config['kept_tags'])}")
+    lines.append(f"- Kept tags: {len(config.get('kept_tags', []))}")
     results = config.get("test_results")
     if results:
         lines += [
@@ -26,7 +30,8 @@ def release_notes(name: str, config: dict) -> str:
             "",
             "| " + " | ".join(label for _, label in METRICS) + " | Threshold |",
             "|---" * (len(METRICS) + 1) + "|",
-            "| " + " | ".join(f"{results[key]:.3f}" for key, _ in METRICS) + f" | {config['threshold']:.2f} |",
+            "| " + " | ".join(_number(results.get(key), ".3f") for key, _ in METRICS)
+            + f" | {_number(config.get('threshold'), '.2f')} |",
         ]
     lines += [
         "",

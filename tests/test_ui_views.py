@@ -1,4 +1,4 @@
-from tag_ui.views import TitleLine, model_choices, model_summary, parse_titles, results_table, table_to_csv
+from tag_ui.views import TitleLine, model_choices, model_metadata_lines, model_summary, parse_titles, results_table, table_to_csv
 
 PREDICTIONS = [
     {
@@ -104,3 +104,8 @@ def test_model_choices_label_each_model_with_its_summary():
         ],
     }
     assert model_choices(payload).label("tfidf_logreg-v1") == "tfidf_logreg-v1 (micro-F1 0.532 · data v1 · 2026-12-08 · logreg)"
+
+
+def test_model_metadata_lines_name_each_known_field():
+    model = {"data_version": "v2", "trained_at": "2026-12-14T15:30:00+00:00", "algo": None}
+    assert model_metadata_lines(model) == ["Data version: v2", "Trained on: 2026-12-14"]

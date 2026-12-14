@@ -32,6 +32,11 @@ def test_release_notes_leave_out_what_the_config_lacks():
     assert "Data version" not in notes and "micro-F1" not in notes and "Hyperparameters" not in notes
 
 
+def test_release_notes_show_a_dash_for_a_missing_metric_or_threshold():
+    notes = release_notes("partial", {"kept_tags": ["python"], "test_results": {"micro_f1": 0.5}})
+    assert "| 0.500 | – | – | – | – |" in notes
+
+
 def test_release_notes_command_prints_the_notes_of_a_model_folder(tmp_path, capsys):
     folder = tmp_path / "logreg-20261214-1530"
     folder.mkdir()

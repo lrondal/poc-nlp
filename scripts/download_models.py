@@ -8,7 +8,6 @@ Usage: python scripts/download_models.py [deployed_models.txt] [models_dir]
 
 import io
 import sys
-import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -16,6 +15,7 @@ from pathlib import Path
 RELEASES_URL = "https://github.com/lrondal/poc-nlp/releases/download"
 DEFAULT_LIST = Path("deployed_models.txt")
 DEFAULT_OUT = Path("models")
+TIMEOUT_SECONDS = 120  # a stalled download fails the build instead of hanging it
 
 
 class ModelDownloadError(RuntimeError):
@@ -35,9 +35,9 @@ def model_url(name: str, base_url: str = RELEASES_URL) -> str:
 def download_model(name: str, out_dir: Path, base_url: str = RELEASES_URL) -> Path:
     url = model_url(name, base_url)
     try:
-        with urllib.request.urlopen(url) as response:
+        with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
             archive = zipfile.ZipFile(io.BytesIO(response.read()))
-    except (urllib.error.URLError, OSError, zipfile.BadZipFile) as e:
+    except (OSError, zipfile.BadZipFile) as e:  # URLError and timeouts are OSErrors
         raise ModelDownloadError(f"Cannot download model '{name}' from {url}: {e}") from e
     archive.extractall(out_dir)
     folder = out_dir / name

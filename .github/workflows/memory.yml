@@ -7,6 +7,8 @@ on:
     paths:
       - deployed_models.txt
       - Dockerfile
+      - pyproject.toml # dependencies change the API's memory too
+      - uv.lock
       - scripts/download_models.py
       - scripts/check_memory.sh
       - .github/workflows/memory.yml

@@ -66,13 +66,28 @@ class ModelChoices:
 SUMMARY_SEPARATOR = " · "
 
 
+def training_date(model: dict) -> str | None:
+    """The date part of the model's ISO 8601 `trained_at`, e.g. `2026-12-08`."""
+    return model.get("trained_at") and model["trained_at"][:10]
+
+
+def model_metadata_lines(model: dict) -> list[str]:
+    """`Data version: v1`, `Trained on: 2026-12-08`, `Algorithm: logreg`, for the fields the model has."""
+    fields = (
+        ("Data version", model.get("data_version")),
+        ("Trained on", training_date(model)),
+        ("Algorithm", model.get("algo")),
+    )
+    return [f"{label}: {value}" for label, value in fields if value]
+
+
 def model_summary(model: dict) -> str:
     """`micro-F1 0.532 · data v1 · 2026-12-08 · logreg` from a `GET /models` entry, missing fields left out."""
     micro_f1 = (model.get("test_results") or {}).get("micro_f1")
     parts = [
         None if micro_f1 is None else f"micro-F1 {micro_f1:.3f}",
         model.get("data_version") and f"data {model['data_version']}",
-        model.get("trained_at") and model["trained_at"][:10],  # the date part of the ISO 8601 timestamp
+        training_date(model),
         model.get("algo"),
     ]
     return SUMMARY_SEPARATOR.join(part for part in parts if part)
