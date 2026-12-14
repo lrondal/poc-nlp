@@ -200,6 +200,7 @@ def test_prepare_data_writes_a_manifest_with_the_counts_per_source_and_file(tmp_
     manifest = json.loads((tmp_path / "manifest.json").read_text())
 
     assert manifest == returned
+    assert manifest["data_version"] == "v2"
     assert manifest["seed"] == 7
     assert manifest["tags"] == ["python"]
     assert manifest["sources"]["v1"] == {

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+from scipy.special import expit
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
@@ -50,7 +51,7 @@ def read_tagging_config(model_dir: Path) -> dict:
 
 
 class SklearnTagPredictor:
-    """The ML model: a scikit-learn pipeline (TF-IDF + one-vs-rest logistic regression) saved as `model.joblib`."""
+    """The ML model: a scikit-learn pipeline (TF-IDF + one-vs-rest classifiers) saved as `model.joblib`."""
 
     def __init__(self, model_dir: Path):
         config = read_tagging_config(model_dir)
@@ -58,9 +59,17 @@ class SklearnTagPredictor:
         self.threshold: float = config["threshold"]
         self.pipeline = joblib.load(model_dir / "model.joblib")
 
+    @staticmethod
+    def tag_scores(pipeline, titles: list[str]) -> np.ndarray:
+        """Tag scores in [0, 1], one row per title: the classifiers' probabilities, or the sigmoid of their decision
+        function for those without probabilities (LinearSVC)."""
+        if hasattr(pipeline, "predict_proba"):
+            return pipeline.predict_proba(titles)
+        return expit(pipeline.decision_function(titles))
+
     def predict(self, titles: list[str], thresholds: list[float | None] | None = None) -> list[list[ScoredTag]]:
         """Predicted tags for each title, in the same order. A missing threshold means the model's own."""
-        return apply_rule(self.pipeline.predict_proba(titles), self.kept_tags, self.threshold, thresholds)
+        return apply_rule(self.tag_scores(self.pipeline, titles), self.kept_tags, self.threshold, thresholds)
 
 
 class TagPredictor:

@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+DATA_VERSION = "v2"  # recorded in manifest.json, then in the config of every model trained on it
 COLUMNS = ["post_id", "tag_name", "tag_id", "tag_position", "title", "source"]
 TEST_SHARE = 0.2
 COURSE_TAG_COLUMNS = ["tag1", "tag2", "tag3", "tag4", "tag5"]
@@ -182,6 +183,7 @@ def prepare_data(sources: list[Source], out: Path, *, size: int, n_tags: int, se
 
     files = {"train.csv": rows[~rows["in_test"]], "test.csv": rows[rows["in_test"]]}
     manifest = {
+        "data_version": DATA_VERSION,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "seed": seed,
         "target_size": size,
