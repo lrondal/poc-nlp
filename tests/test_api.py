@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tag_api.main import create_app
-from tag_api.predictor import ScoredTag
+from tag_api.decision import ScoredTag
 from tag_api.registry import ModelLoader
 from tag_api.settings import Settings
 

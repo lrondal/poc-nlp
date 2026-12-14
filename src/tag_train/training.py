@@ -6,7 +6,8 @@ first, its decision threshold is tuned on the second, and it is evaluated once o
 
 import json
 import warnings
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,20 +24,42 @@ from sklearn.naive_bayes import ComplementNB
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.svm import LinearSVC
 
-from tag_api.predictor import SklearnTagPredictor
+from tag_api.decision import predicted_tags_matrix, tag_scores
 from tag_train.dataset import DATA_VERSION
 
 VALIDATION_SHARE = 0.1
 THRESHOLD_GRID = np.arange(0.05, 0.95, 0.01)
 TOKEN_PATTERN = r"(?u)\.?[\w#+]+(?:[.\-][\w#+]+)*"  # keeps tags such as c#, c++, .net and asp.net-mvc whole
 
+
+
+@dataclass(frozen=True)
+class Algo:
+    """A classifier family that `--algo` can pick: one classifier per kept tag, set by one regularisation option."""
+
+    description: str  # the `model` field of tagging_config.json
+    regularisation: str  # the TrainOptions field it takes: "C" or "alpha"
+    default: float
+    classifier: Callable[[float], object]
+
+
 ALGOS = {
-    "logreg": "TF-IDF (word n-grams) + One-vs-Rest LogisticRegression",
-    "linearsvc": "TF-IDF (word n-grams) + One-vs-Rest LinearSVC (tag score: sigmoid of the decision function)",
-    "complementnb": "TF-IDF (word n-grams) + One-vs-Rest ComplementNB",
+    "logreg": Algo(
+        "TF-IDF (word n-grams) + One-vs-Rest LogisticRegression",
+        "C",
+        10.0,  # the best C of the v1 search
+        lambda C: LogisticRegression(C=C, max_iter=2000),
+    ),
+    "linearsvc": Algo(
+        "TF-IDF (word n-grams) + One-vs-Rest LinearSVC (tag score: sigmoid of the decision function)",
+        "C",
+        1.0,
+        lambda C: LinearSVC(C=C),
+    ),
+    "complementnb": Algo(
+        "TF-IDF (word n-grams) + One-vs-Rest ComplementNB", "alpha", 1.0, lambda alpha: ComplementNB(alpha=alpha)
+    ),
 }
-DEFAULT_C = {"logreg": 10.0, "linearsvc": 1.0}  # logreg: the best C of the v1 search
-DEFAULT_ALPHA = 1.0
 
 
 @dataclass(frozen=True)
@@ -57,13 +80,12 @@ class TrainOptions:
         does not take."""
         if self.algo not in ALGOS:
             raise ValueError(f"unknown algo '{self.algo}', expected one of {', '.join(ALGOS)}")
-        if self.algo == "complementnb":
-            if self.C is not None:
-                raise ValueError("--C does not apply to complementnb, use --alpha")
-            return TrainOptions(**{**asdict(self), "alpha": DEFAULT_ALPHA if self.alpha is None else self.alpha})
-        if self.alpha is not None:
-            raise ValueError(f"--alpha does not apply to {self.algo}, use --C")
-        return TrainOptions(**{**asdict(self), "C": DEFAULT_C[self.algo] if self.C is None else self.C})
+        algo = ALGOS[self.algo]
+        other = "alpha" if algo.regularisation == "C" else "C"
+        if getattr(self, other) is not None:
+            raise ValueError(f"--{other} does not apply to {self.algo}, use --{algo.regularisation}")
+        value = getattr(self, algo.regularisation)
+        return replace(self, **{algo.regularisation: algo.default if value is None else value})
 
     def hyperparameters(self) -> dict:
         return {key: value for key, value in asdict(self).items() if value is not None}
@@ -111,38 +133,27 @@ def make_model(options: TrainOptions) -> Pipeline:
         max_features=options.max_features,
         sublinear_tf=True,
     )
-    if options.algo == "logreg":
-        classifier = LogisticRegression(C=options.C, max_iter=2000)
-    elif options.algo == "linearsvc":
-        classifier = LinearSVC(C=options.C)
-    else:
-        classifier = ComplementNB(alpha=options.alpha)
+    algo = ALGOS[options.algo]
+    classifier = algo.classifier(getattr(options, algo.regularisation))
     return make_pipeline(vectorizer, OneVsRestClassifier(classifier))
 
 
-def predicted_tags_matrix(scores: np.ndarray, threshold: float) -> np.ndarray:
-    """The decision rule of the API as a 0/1 matrix: tags reaching the threshold, always at least the best one."""
-    pred = (scores >= threshold).astype(int)
-    pred[np.arange(len(scores)), scores.argmax(axis=1)] = 1
-    return pred
-
-
-def tune_threshold(y_true: np.ndarray, scores: np.ndarray) -> float:
-    """The global threshold of the grid that maximises micro-F1."""
-    f1s = [f1_score(y_true, predicted_tags_matrix(scores, t), average="micro", zero_division=0) for t in THRESHOLD_GRID]
+def tune_threshold(labels: np.ndarray, scores: np.ndarray) -> float:
+    """The global threshold of the grid that maximises micro-F1 of the API's decision rule."""
+    f1s = [f1_score(labels, predicted_tags_matrix(scores, t), average="micro", zero_division=0) for t in THRESHOLD_GRID]
     return round(float(THRESHOLD_GRID[int(np.argmax(f1s))]), 2)
 
 
-def evaluate(y_true: np.ndarray, scores: np.ndarray, threshold: float) -> dict:
+def evaluate(labels: np.ndarray, scores: np.ndarray, threshold: float) -> dict:
     """Micro-F1 and macro-F1 of the decision rule, precision of the best tag and recall of the top three."""
     pred = predicted_tags_matrix(scores, threshold)
     top3 = np.argsort(-scores, axis=1)[:, :3]
-    hits_at_3 = np.take_along_axis(y_true, top3, axis=1).sum(axis=1)
+    hits_at_3 = np.take_along_axis(labels, top3, axis=1).sum(axis=1)
     return {
-        "micro_f1": float(f1_score(y_true, pred, average="micro", zero_division=0)),
-        "macro_f1": float(f1_score(y_true, pred, average="macro", zero_division=0)),
-        "p@1": float(y_true[np.arange(len(y_true)), scores.argmax(axis=1)].mean()),
-        "r@3": float((hits_at_3 / y_true.sum(axis=1)).mean()),
+        "micro_f1": float(f1_score(labels, pred, average="micro", zero_division=0)),
+        "macro_f1": float(f1_score(labels, pred, average="macro", zero_division=0)),
+        "p@1": float(labels[np.arange(len(labels)), scores.argmax(axis=1)].mean()),
+        "r@3": float((hits_at_3 / labels.sum(axis=1)).mean()),
         "threshold": threshold,
     }
 
@@ -168,15 +179,15 @@ def train(data_dir: Path, out_dir: Path, options: TrainOptions, now: datetime | 
         # scikit-learn 1.6.1 (pinned to load the v1 model) passes an option that recent SciPy no longer knows
         warnings.filterwarnings("ignore", message="Unknown solver options: iprint")
         model = make_model(options).fit(fit.titles, fit.labels)
-    threshold = tune_threshold(validation.labels, SklearnTagPredictor.tag_scores(model, validation.titles))
-    test_results = evaluate(test.labels, SklearnTagPredictor.tag_scores(model, test.titles), threshold)
+    threshold = tune_threshold(validation.labels, tag_scores(model, validation.titles))
+    test_results = evaluate(test.labels, tag_scores(model, test.titles), threshold)
 
     name = model_name(options.algo, options.suffix, started_at)
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=False)
     joblib.dump(model, folder / "model.joblib")
     config = {
-        "model": ALGOS[options.algo],
+        "model": ALGOS[options.algo].description,
         "sklearn_version": sklearn.__version__,
         "kept_tags": tags,
         "threshold": threshold,
