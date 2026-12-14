@@ -18,11 +18,17 @@ dependencies = [
     "uvicorn>=0.56.0",
 ]
 
+[project.scripts]
+tag-train = "tag_train.cli:main"
+
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
     "jupyterlab>=4.6.7",
     "pytest>=9.2.0",
+    # Dataset preparation only (`tag-train prepare-data`); the Docker image (`uv sync --no-dev`) does not need them.
+    "huggingface-hub>=2.6.0",
+    "pyarrow>=26.0.1",
 ]
 
 [build-system]
@@ -30,7 +36,7 @@ requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = ["tag_api", "tag_ui"]
+module-name = ["tag_api", "tag_ui", "tag_train"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
