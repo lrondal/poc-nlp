@@ -2,3 +2,4 @@
 # Each one is downloaded from release model-<name> (asset <name>.zip) while the image builds.
 # Render Free has 512 MB of RAM: scripts/check_memory.sh measures the API with this list before it is merged.
 tfidf_logreg-v1
+logreg-20261214-1625
