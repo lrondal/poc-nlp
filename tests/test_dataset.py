@@ -20,7 +20,7 @@ def test_read_course_converts_each_question_to_one_row_per_tag(tmp_path):
         tmp_path / "course.csv",
         [
             "question;tag1;tag2;tag3;tag4;tag5",
-            '"Split on ; in ""pandas"" strings";python;pandas;;;',
+            '"Split on ; in ""pandas"" strings";python; pandas ;;;',
             "How to center a div;css;html;flexbox;layout;centering",
         ],
     )
@@ -214,6 +214,16 @@ def test_prepare_data_writes_a_manifest_with_the_counts_per_source_and_file(tmp_
     assert manifest["sources"]["hf"]["posts_read"] == 20
     assert manifest["sources"]["hf"]["posts_kept"] == 5
     assert manifest["sources"]["hf"]["posts_dropped"] == {"not_sampled": 15}
-    assert manifest["files"]["train.csv"] == {"posts": 12, "rows": 20, "posts_per_source": {"hf": 4, "v1": 8}}
-    assert manifest["files"]["test.csv"] == {"posts": 3, "rows": 5, "posts_per_source": {"hf": 1, "v1": 2}}
+    assert manifest["files"]["train.csv"] == {
+        "posts": 12,
+        "rows": 20,
+        "posts_per_source": {"hf": 4, "v1": 8},
+        "rows_per_source": {"hf": 4, "v1": 16},
+    }
+    assert manifest["files"]["test.csv"] == {
+        "posts": 3,
+        "rows": 5,
+        "posts_per_source": {"hf": 1, "v1": 2},
+        "rows_per_source": {"hf": 1, "v1": 4},
+    }
     assert datetime.fromisoformat(manifest["created_at"]).utcoffset() == timedelta(0)

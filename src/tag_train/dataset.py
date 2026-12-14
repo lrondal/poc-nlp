@@ -28,16 +28,17 @@ def _to_schema(posts: pd.DataFrame, source: str) -> pd.DataFrame:
 
 
 def read_course(path: Path) -> pd.DataFrame:
-    """Read the course dataset (`question;tag1..tag5`, UTF-8 with BOM, empty cells for missing tags).
+    """Read the course source (`question;tag1..tag5`, UTF-8 with BOM, empty cells for missing tags).
 
-    Its questions have no id: question number i (from 0) gets the id -(i + 1), which no real post id can clash with.
+    Its posts have no id: post number i (from 0) gets the id -(i + 1), which no real post id can clash with.
     """
     questions = pd.read_csv(path, sep=";", encoding="utf-8-sig", dtype=str, keep_default_na=False)
     questions["post_id"] = -(questions.index + 1)
     rows = questions.melt(
         id_vars=["post_id", "question"], value_vars=COURSE_TAG_COLUMNS, var_name="column", value_name="tag_name"
     )
-    rows = rows[rows["tag_name"].str.strip() != ""]
+    rows["tag_name"] = rows["tag_name"].str.strip()
+    rows = rows[rows["tag_name"] != ""]
     rows["column_index"] = rows["column"].map(COURSE_TAG_COLUMNS.index)
     rows = rows.sort_values(["post_id", "column_index"], ascending=[False, True])
     rows["tag_position"] = rows.groupby("post_id").cumcount()
@@ -45,7 +46,7 @@ def read_course(path: Path) -> pd.DataFrame:
 
 
 def read_v1(path: Path) -> pd.DataFrame:
-    """Read the v1 dataset, which is already in the common schema except for `source`."""
+    """Read the v1 source, which is already in the common schema except for `source`."""
     return _to_schema(pd.read_csv(path), "v1")
 
 
@@ -144,8 +145,12 @@ def _source_summary(source: Source, posts: pd.DataFrame) -> dict:
         "licence": source.licence,
         "posts_read": len(mine),
         "posts_kept": int(mine["dropped"].isna().sum()),
-        "posts_dropped": {reason: int(n) for reason, n in mine["dropped"].value_counts().sort_index().items()},
+        "posts_dropped": _counts(mine["dropped"]),
     }
+
+
+def _counts(values: pd.Series) -> dict[str, int]:
+    return {value: int(n) for value, n in values.value_counts().sort_index().items()}
 
 
 def _file_summary(rows: pd.DataFrame) -> dict:
@@ -153,7 +158,8 @@ def _file_summary(rows: pd.DataFrame) -> dict:
     return {
         "posts": len(posts),
         "rows": len(rows),
-        "posts_per_source": {source: int(n) for source, n in posts["source"].value_counts().sort_index().items()},
+        "posts_per_source": _counts(posts["source"]),
+        "rows_per_source": _counts(rows["source"]),
     }
 
 

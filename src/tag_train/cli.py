@@ -38,8 +38,8 @@ def main(argv: list[str] | None = None) -> None:
     prepare.add_argument("--size", type=int, default=50_000, help="target number of posts before the tag filter")
     prepare.add_argument("--n-tags", type=int, default=200, help="number of most frequent tags to keep")
     prepare.add_argument("--seed", type=int, default=42)
-    prepare.add_argument("--v1", type=Path, default=V1_PATH, help="v1 dataset (default: %(default)s)")
-    prepare.add_argument("--course", type=Path, default=COURSE_PATH, help="course dataset (default: %(default)s)")
+    prepare.add_argument("--v1", type=Path, default=V1_PATH, help="v1 source CSV (default: %(default)s)")
+    prepare.add_argument("--course", type=Path, default=COURSE_PATH, help="course source CSV (default: %(default)s)")
     prepare.set_defaults(run=_prepare_data)
 
     args = parser.parse_args(argv)
