@@ -273,3 +273,40 @@ With the defaults, 43,519 posts remain (3,962 `v1`, 3,524 `course`, 36,033 `hf`)
 `test.csv`. `--size` counts posts before the tag filter, which drops about 12% of them, mostly rare tags. The same seed
 gives the same files; only the date in `manifest.json` changes. The Hugging Face client and `pyarrow` are in the `dev`
 dependency group, so the Docker image does not install them.
+
+## Training an ML model on data-v2
+
+`tag-train train` trains a scikit-learn model on CPU and writes a model folder that the API loads as is:
+
+```bash
+gh release download data-v2 -D data-v2
+uv run tag-train train --data data-v2 --algo logreg|linearsvc|complementnb --out models \
+  [--suffix S] [--train-size N] [--max-features 50000] [--ngram-max 1|2] [--C x | --alpha x] [--seed 42]
+```
+
+- Every algorithm is TF-IDF on word n-grams (up to `--ngram-max`, at most `--max-features` of them, 50,000 by default
+  to keep the model small) followed by one classifier per kept tag: `logreg` (LogisticRegression, `--C`, default 10),
+  `linearsvc` (LinearSVC, `--C`, default 1; its tag score is the sigmoid of the decision function) or `complementnb`
+  (ComplementNB, `--alpha`, default 1).
+- The kept tags are those of `tags.json`, in that order.
+- 10% of the training posts, drawn within each source, are held out as validation: the decision threshold that
+  maximises micro-F1 on them, with the API's decision rule (at most five predicted tags), becomes the model's default
+  threshold. The model is then evaluated once on `test.csv`. `--train-size N` samples N posts of `train.csv` with the
+  seed (0, the default, keeps them all) before this split.
+- The model is saved to `models/<algo>[-<suffix>]-YYYYMMDD-HHMM/` (UTC start time), with `model.joblib`,
+  `tagging_config.json` (kept tags, threshold, `data_version`, `trained_at`, `algo`, `hyperparameters`, `test_results`)
+  and `metrics.json` (name, folder, hyperparameters, post counts and test metrics). The command also prints the name,
+  the test metrics and the folder.
+
+On the full `data-v2`, on an 8-core laptop CPU:
+
+| `--algo` (defaults) | Training time | Test micro-F1 | Macro-F1 | P@1 | R@3 | Threshold | Folder size |
+|---|---|---|---|---|---|---|---|
+| `logreg` | 56 s | 0.525 | 0.458 | 0.627 | 0.619 | 0.26 | 37 MB |
+| `linearsvc` | 45 s | 0.539 | 0.478 | 0.641 | 0.622 | 0.44 | 37 MB |
+| `complementnb` | 24 s | 0.350 | 0.198 | 0.471 | 0.507 | 0.26 | 177 MB |
+| `logreg --ngram-max 2` | 84 s | 0.518 | 0.450 | 0.621 | 0.612 | 0.24 | 79 MB |
+
+Word bigrams do not help on these short titles and double the model's size, hence `--ngram-max 1` by default.
+`complementnb` keeps several arrays per tag and vocabulary word, so its folder is much bigger for a lower score.
+These scores come from the v2 test set and are not directly comparable with the v1 results above.

@@ -6,7 +6,6 @@ threshold of the config is the default one, and each title can be given its own.
 """
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 
 import joblib
@@ -14,35 +13,10 @@ import numpy as np
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-MAX_PREDICTED_TAGS = 5  # same cap as `top_tags` in the notebook
+from tag_api.decision import ScoredTag, apply_rule, tag_scores
+
 INFERENCE_BATCH_SIZE = 32  # same as training in the notebook
 MODELS_RELEASE_URL = "https://github.com/lrondal/poc-nlp/releases/tag/v1.0.0"
-
-
-@dataclass(frozen=True)
-class ScoredTag:
-    tag: str
-    score: float
-
-
-def select_tags(
-    scores: np.ndarray, kept_tags: list[str], threshold: float, k: int = MAX_PREDICTED_TAGS
-) -> list[ScoredTag]:
-    """Decision rule of the notebook: the top-k tags whose tag score reaches the threshold, at least the best one."""
-    order = np.argsort(-scores)[:k]
-    chosen = [i for i in order if scores[i] >= threshold] or [order[0]]
-    return [ScoredTag(kept_tags[i], round(float(scores[i]), 3)) for i in chosen]
-
-
-def apply_rule(
-    rows: np.ndarray, kept_tags: list[str], default: float, thresholds: list[float | None] | None
-) -> list[list[ScoredTag]]:
-    """The decision rule per title, with the title's own threshold when given, the model's one otherwise."""
-    thresholds = thresholds or [None] * len(rows)
-    return [
-        select_tags(row, kept_tags, default if threshold is None else threshold)
-        for row, threshold in zip(rows, thresholds, strict=True)
-    ]
 
 
 def read_tagging_config(model_dir: Path) -> dict:
@@ -50,7 +24,7 @@ def read_tagging_config(model_dir: Path) -> dict:
 
 
 class SklearnTagPredictor:
-    """The ML model: a scikit-learn pipeline (TF-IDF + one-vs-rest logistic regression) saved as `model.joblib`."""
+    """The ML model: a scikit-learn pipeline (TF-IDF + one-vs-rest classifiers) saved as `model.joblib`."""
 
     def __init__(self, model_dir: Path):
         config = read_tagging_config(model_dir)
@@ -60,7 +34,7 @@ class SklearnTagPredictor:
 
     def predict(self, titles: list[str], thresholds: list[float | None] | None = None) -> list[list[ScoredTag]]:
         """Predicted tags for each title, in the same order. A missing threshold means the model's own."""
-        return apply_rule(self.pipeline.predict_proba(titles), self.kept_tags, self.threshold, thresholds)
+        return apply_rule(tag_scores(self.pipeline, titles), self.kept_tags, self.threshold, thresholds)
 
 
 class TagPredictor:

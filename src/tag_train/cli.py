@@ -1,4 +1,5 @@
-"""`tag-train` command line: `tag-train prepare-data` builds the `data-v2` dataset."""
+"""`tag-train` command line: `tag-train prepare-data` builds the `data-v2` dataset, `tag-train train` trains a model
+on it."""
 
 import argparse
 import json
@@ -29,6 +30,30 @@ def _prepare_data(args: argparse.Namespace) -> None:
     print(json.dumps({key: manifest[key] for key in ("sources", "files")}, indent=2))
 
 
+def _train(args: argparse.Namespace) -> None:
+    from tag_train.training import TrainOptions, train
+
+    options = TrainOptions(
+        algo=args.algo,
+        suffix=args.suffix,
+        train_size=args.train_size,
+        max_features=args.max_features,
+        ngram_max=args.ngram_max,
+        C=args.C,
+        alpha=args.alpha,
+        seed=args.seed,
+    )
+    try:
+        options = options.resolved()
+    except ValueError as e:
+        args.parser.error(str(e))
+    trained = train(args.data, args.out, options)
+    print(f"Model {trained.name}")
+    for metric, value in trained.metrics["test_results"].items():
+        print(f"  test {metric:<9} {value:.3f}")
+    print(f"Saved to {trained.folder.as_posix()}")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="tag-train", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -41,6 +66,22 @@ def main(argv: list[str] | None = None) -> None:
     prepare.add_argument("--v1", type=Path, default=V1_PATH, help="v1 source CSV (default: %(default)s)")
     prepare.add_argument("--course", type=Path, default=COURSE_PATH, help="course source CSV (default: %(default)s)")
     prepare.set_defaults(run=_prepare_data)
+
+    from tag_train.training import ALGOS
+
+    training = commands.add_parser("train", help="train an ML model on a data-v2 folder and save its model folder")
+    training.add_argument("--data", type=Path, required=True, help="folder with train.csv, test.csv, tags.json, manifest.json")
+    training.add_argument("--algo", choices=list(ALGOS), required=True)
+    training.add_argument("--out", type=Path, required=True, help="folder to write the model folder into")
+    training.add_argument("--suffix", help="added to the model name: <algo>-<suffix>-YYYYMMDD-HHMM")
+    training.add_argument("--train-size", type=int, default=0, help="posts to sample from train.csv (0: all of them)")
+    training.add_argument("--max-features", type=int, default=50_000, help="TF-IDF vocabulary size (default: %(default)s)")
+    training.add_argument("--ngram-max", type=int, choices=[1, 2], default=1, help="longest word n-gram (default: %(default)s)")
+    regularisation = training.add_mutually_exclusive_group()
+    regularisation.add_argument("--C", type=float, help="logreg and linearsvc (default: 10 for logreg, 1 for linearsvc)")
+    regularisation.add_argument("--alpha", type=float, help="complementnb smoothing (default: 1)")
+    training.add_argument("--seed", type=int, default=42)
+    training.set_defaults(run=_train, parser=training)
 
     args = parser.parse_args(argv)
     args.run(args)

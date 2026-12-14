@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from tag_api.predictor import ScoredTag, apply_rule, select_tags
+from tag_api.decision import ScoredTag, apply_rule, predicted_tags_matrix, select_tags
 from tag_api.registry import DL_MODEL_LOADER, ML_MODEL_LOADER
 from tag_api.settings import DEFAULT_MODELS_DIR
 
@@ -48,3 +48,15 @@ def test_real_model_predicts_python_for_a_python_title(loader, folder):
     assert loader.can_load(folder)
     [tags] = loader.load(folder).predict(["How do I parse JSON in Python?"])
     assert "python" in [t.tag for t in tags]
+
+
+def test_predicted_tags_matrix_marks_the_same_tags_as_the_api_rule_capped_at_five():
+    rows = np.array(
+        [
+            [0.1, 0.8, 0.5, 0.2, 0.0, 0.0, 0.0],  # two tags reach the threshold
+            [0.1, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0],  # none does: the best one
+            [0.9, 0.8, 0.7, 0.6, 0.5, 0.45, 0.4],  # all do: the best five
+        ]
+    )
+    matrix = predicted_tags_matrix(rows, threshold=0.4)
+    assert [[TAGS[i] for i in np.flatnonzero(row)] for row in matrix] == [["b", "c"], ["b"], ["a", "b", "c", "d", "e"]]

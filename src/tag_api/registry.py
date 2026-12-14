@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from tag_api.predictor import MODELS_RELEASE_URL, ScoredTag, SklearnTagPredictor, TagPredictor, read_tagging_config
+from tag_api.decision import ScoredTag
+from tag_api.predictor import MODELS_RELEASE_URL, SklearnTagPredictor, TagPredictor, read_tagging_config
 
 logger = logging.getLogger(__name__)
 
