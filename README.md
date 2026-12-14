@@ -244,7 +244,8 @@ without traffic: the first request after that takes about a minute. On Render: *
 give `API_URL` the API's public address (`https://poc-nlp-api.onrender.com`, shown on the API service's page), then
 *Apply*. Every push to `main` redeploys both services.
 
-**Adding a model to the deployment.**
+**Adding a model to the deployment.** The [`train` workflow](#train-a-new-model) does steps 1 to 3 for a model
+it trains. By hand:
 
 1. Publish its folder as release `model-<name>` (`scripts/publish_model.sh models <name>`).
 2. Add `<name>` on its own line in `deployed_models.txt` (remove a line to undeploy a model) and open a pull request.
@@ -335,3 +336,39 @@ On the full `data-v2`, on an 8-core laptop CPU:
 Word bigrams do not help on these short titles and double the model's size, hence `--ngram-max 1` by default.
 `complementnb` keeps several arrays per tag and vocabulary word, so its folder is much bigger for a lower score.
 These scores come from the v2 test set and are not directly comparable with the v1 results above.
+
+## Train a new model
+
+The [`train`](.github/workflows/train.yml) workflow trains a model on GitHub's CPU runners, publishes it and proposes
+to deploy it, without any local setup. Start it from the **Actions** tab: *train → Run workflow*, fill in the inputs,
+then *Run workflow* (or `gh workflow run train.yml -f algo=linearsvc -f suffix=c05 -f C=0.5`).
+
+| Input | Default | What it does |
+|---|---|---|
+| `algo` | `logreg` | classifier after TF-IDF: `logreg`, `linearsvc` or `complementnb` (see above) |
+| `suffix` | empty | added to the model name, `<algo>-<suffix>-YYYYMMDD-HHMM`; at most 40 letters, digits, `.`, `_` or `-` |
+| `train_size` | `0` | training posts sampled from `train.csv`; `0` keeps them all |
+| `max_features` | `50000` | TF-IDF vocabulary size |
+| `ngram_max` | `1` | longest word n-gram, `1` or `2` |
+| `C` | empty | regularisation of `logreg` (default 10) and `linearsvc` (default 1); ignored by `complementnb` |
+| `alpha` | empty | smoothing of `complementnb` (default 1); ignored by the others |
+| `memory_limit_mb` | `400` | highest API resident memory accepted (Render Free gives 512 MB) |
+
+The job (a few minutes with the defaults):
+
+1. downloads the `data-v2` release and runs `uv run tag-train train` with the inputs;
+2. publishes the model as release `model-<name>` with `<name>.zip` (`scripts/publish_model.sh`); the notes give its
+   test metrics, data version and every input. There is **no quality gate**: the model is published whatever its score;
+3. builds the image with the deployed models plus the new one and measures the API's memory
+   (`scripts/check_memory.sh`). It runs here because a PR opened by the workflow does not trigger `memory.yml`;
+4. pushes branch `deploy/<name>`, which adds `<name>` to `deployed_models.txt`, and opens a PR. Its description and
+   the job's summary compare the new model's test metrics with the deployed models', give the memory measurement
+   against the limit and link the run and the release.
+
+If the memory is above the limit, the release is still published and the PR still opened, but its title starts with
+`[OVER MEMORY LIMIT]` (`[MEMORY CHECK FAILED]` when nothing could be measured) and the job fails: do not merge it as
+is, for example undeploy another model in the same PR first.
+
+**Deploying or undeploying.** Merging the PR into `main` redeploys Render: the API lists the new model and the web
+interface shows it with its data version and metrics. Closing the PR leaves the model on its release only. To undeploy
+a model later, delete its line from `deployed_models.txt` in a PR; its release stays, so it can be listed again.

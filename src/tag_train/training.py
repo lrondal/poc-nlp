@@ -5,6 +5,7 @@ first, its decision threshold is tuned on the second, and it is evaluated once o
 """
 
 import json
+import re
 import warnings
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
@@ -30,6 +31,7 @@ from tag_train.dataset import DATA_VERSION
 VALIDATION_SHARE = 0.1
 THRESHOLD_GRID = np.arange(0.05, 0.95, 0.01)
 TOKEN_PATTERN = r"(?u)\.?[\w#+]+(?:[.\-][\w#+]+)*"  # keeps tags such as c#, c++, .net and asp.net-mvc whole
+SUFFIX_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")  # the name is also a release tag and a branch name
 
 
 
@@ -80,6 +82,11 @@ class TrainOptions:
         does not take."""
         if self.algo not in ALGOS:
             raise ValueError(f"unknown algo '{self.algo}', expected one of {', '.join(ALGOS)}")
+        if self.suffix is not None and not SUFFIX_PATTERN.fullmatch(self.suffix):
+            raise ValueError(
+                f"invalid suffix '{self.suffix}': at most 40 letters, digits, '.', '_' or '-', not starting with '.', "
+                "'_' or '-'"
+            )
         algo = ALGOS[self.algo]
         other = "alpha" if algo.regularisation == "C" else "C"
         if getattr(self, other) is not None:

@@ -1,0 +1,143 @@
+# Train a model on CPU from the "Run workflow" button, publish it as release model-<name>, measure the API's memory with
+# it and the deployed models, then open a PR that adds it to deployed_models.txt. Merging that PR redeploys Render.
+#
+# No quality gate: the model is always published. When the memory check fails, the PR is still opened, with its title
+# prefixed [OVER MEMORY LIMIT] (or [MEMORY CHECK FAILED] when nothing could be measured), and the job fails.
+# The memory check runs here because PRs opened with GITHUB_TOKEN do not trigger memory.yml.
+name: train
+
+on:
+  workflow_dispatch:
+    inputs:
+      algo:
+        description: Classifier after TF-IDF
+        type: choice
+        options: [logreg, linearsvc, complementnb]
+        default: logreg
+      suffix:
+        description: "Optional, added to the model name: <algo>-<suffix>-YYYYMMDD-HHMM (letters, digits, '.', '_', '-')"
+        type: string
+        required: false
+        default: ""
+      train_size:
+        description: Training posts to sample from train.csv (0 for all of them)
+        type: number
+        default: 0
+      max_features:
+        description: TF-IDF vocabulary size
+        type: number
+        default: 50000
+      ngram_max:
+        description: Longest word n-gram
+        type: choice
+        options: ["1", "2"]
+        default: "1"
+      C:
+        description: "logreg and linearsvc only; empty for the default (10 for logreg, 1 for linearsvc)"
+        type: string
+        required: false
+        default: ""
+      alpha:
+        description: "complementnb only; empty for the default (1)"
+        type: string
+        required: false
+        default: ""
+      memory_limit_mb:
+        description: Highest API resident memory accepted (Render Free gives 512 MB)
+        type: number
+        default: 400
+
+permissions:
+  contents: write # push the deploy/<name> branch, create the model release
+  pull-requests: write # open the deploy PR
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MEMORY_LIMIT_MB: ${{ inputs.memory_limit_mb }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # no floating v10 tag
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+
+      - name: Download the data-v2 dataset
+        run: gh release download data-v2 -D "$RUNNER_TEMP/data-v2"
+
+      - name: Train
+        id: train
+        env:
+          ALGO: ${{ inputs.algo }}
+          SUFFIX: ${{ inputs.suffix }}
+          TRAIN_SIZE: ${{ inputs.train_size }}
+          MAX_FEATURES: ${{ inputs.max_features }}
+          NGRAM_MAX: ${{ inputs.ngram_max }}
+          C: ${{ inputs.C }}
+          ALPHA: ${{ inputs.alpha }}
+        run: |
+          args=(--data "$RUNNER_TEMP/data-v2" --out "$RUNNER_TEMP/trained" --algo "$ALGO"
+                --train-size "$TRAIN_SIZE" --max-features "$MAX_FEATURES" --ngram-max "$NGRAM_MAX")
+          if [ -n "$SUFFIX" ]; then args+=(--suffix "$SUFFIX"); fi
+          # Only the regularisation option of the chosen algorithm is passed; the other one is ignored.
+          if [ "$ALGO" = complementnb ]; then
+            if [ -n "$ALPHA" ]; then args+=(--alpha "$ALPHA"); fi
+          elif [ -n "$C" ]; then
+            args+=(--C "$C")
+          fi
+          uv run tag-train train "${args[@]}"
+          name=$(jq -r .name "$RUNNER_TEMP"/trained/*/metrics.json)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release model-${{ steps.train.outputs.name }}
+        env:
+          NAME: ${{ steps.train.outputs.name }}
+        run: scripts/publish_model.sh "$RUNNER_TEMP/trained" "$NAME"
+
+      - name: Download the deployed models, to compare their metrics
+        run: uv run python scripts/download_models.py deployed_models.txt "$RUNNER_TEMP/deployed"
+
+      - name: Measure the API's memory with the deployed models and the new one
+        id: memory
+        continue-on-error: true # the PR is opened anyway, with a warning title; the last step fails the job
+        run: scripts/check_memory.sh "$RUNNER_TEMP/trained"
+
+      - name: Open the deploy PR and write the job summary
+        env:
+          NAME: ${{ steps.train.outputs.name }}
+          MEMORY_MIB: ${{ steps.memory.outputs.memory_mib }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          branch="deploy/$NAME"
+          release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/model-$NAME"
+          summary=(deploy-summary "$RUNNER_TEMP/trained/$NAME" --deployed-dir "$RUNNER_TEMP/deployed"
+                   --memory-mib "$MEMORY_MIB" --memory-limit-mb "$MEMORY_LIMIT_MB"
+                   --run-url "$RUN_URL" --release-url "$release_url")
+          title=$(uv run tag-train "${summary[@]}" --title)
+          uv run tag-train "${summary[@]}" > "$RUNNER_TEMP/pr_body.md"
+          { echo "## $title"; echo; cat "$RUNNER_TEMP/pr_body.md"; } >> "$GITHUB_STEP_SUMMARY"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          sed -i -e '$a\' deployed_models.txt # end the last line before appending
+          echo "$NAME" >> deployed_models.txt
+          git add deployed_models.txt
+          git commit -m "Deploy model $NAME"
+          git push origin "$branch"
+          pr_url=$(gh pr create --base "$BASE" --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr_body.md")
+          { echo; echo "- deploy PR: $pr_url"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "Opened $pr_url"
+
+      - name: Fail when the memory check failed
+        if: steps.memory.outcome == 'failure'
+        env:
+          MEMORY_MIB: ${{ steps.memory.outputs.memory_mib }}
+        run: |
+          echo "::error::The memory check failed (measured: ${MEMORY_MIB:-nothing} MiB, limit $MEMORY_LIMIT_MB MiB): do not merge the deploy PR as is."
+          exit 1

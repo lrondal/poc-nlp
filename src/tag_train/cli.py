@@ -1,5 +1,6 @@
 """`tag-train` command line: `tag-train prepare-data` builds the `data-v2` dataset, `tag-train train` trains a model
-on it, `tag-train release-notes` writes the notes of a model's GitHub release."""
+on it, `tag-train release-notes` writes the notes of a model's GitHub release and `tag-train deploy-summary` the title
+or description of the PR that deploys it."""
 
 import argparse
 import json
@@ -60,6 +61,33 @@ def _release_notes(args: argparse.Namespace) -> None:
     print(folder_release_notes(args.folder))
 
 
+def _deploy_summary(args: argparse.Namespace) -> None:
+    from tag_train.deploy import deploy_summary, deploy_title, read_config, read_deployed_configs
+
+    name = args.folder.name
+    if args.title:
+        print(deploy_title(name, args.memory_mib, args.memory_limit_mb))
+        return
+    deployed = read_deployed_configs(args.deployed_dir) if args.deployed_dir else {}
+    deployed.pop(name, None)
+    print(
+        deploy_summary(
+            name,
+            read_config(args.folder),
+            deployed,
+            memory_mib=args.memory_mib,
+            limit_mb=args.memory_limit_mb,
+            run_url=args.run_url,
+            release_url=args.release_url,
+        )
+    )
+
+
+def _optional_int(value: str) -> int | None:
+    """An int, or None for an empty string (a step output that was never set)."""
+    return int(value) if value.strip() else None
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="tag-train", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -92,6 +120,16 @@ def main(argv: list[str] | None = None) -> None:
     notes = commands.add_parser("release-notes", help="print the Markdown notes of a model folder's release")
     notes.add_argument("folder", type=Path, help="model folder with a tagging_config.json")
     notes.set_defaults(run=_release_notes)
+
+    deploy = commands.add_parser("deploy-summary", help="print the description (or title) of a model's deploy PR")
+    deploy.add_argument("folder", type=Path, help="the new model folder, with a tagging_config.json")
+    deploy.add_argument("--deployed-dir", type=Path, help="folder holding the deployed model folders")
+    deploy.add_argument("--memory-mib", type=_optional_int, default=None, help="measured memory; empty: not measured")
+    deploy.add_argument("--memory-limit-mb", type=int, default=400, help="(default: %(default)s)")
+    deploy.add_argument("--run-url", default="", help="URL of the workflow run")
+    deploy.add_argument("--release-url", default="", help="URL of the model release")
+    deploy.add_argument("--title", action="store_true", help="print the PR title instead of its description")
+    deploy.set_defaults(run=_deploy_summary)
 
     args = parser.parse_args(argv)
     args.run(args)
