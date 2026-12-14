@@ -1,5 +1,5 @@
 """`tag-train` command line: `tag-train prepare-data` builds the `data-v2` dataset, `tag-train train` trains a model
-on it."""
+on it, `tag-train release-notes` writes the notes of a model's GitHub release."""
 
 import argparse
 import json
@@ -54,6 +54,12 @@ def _train(args: argparse.Namespace) -> None:
     print(f"Saved to {trained.folder.as_posix()}")
 
 
+def _release_notes(args: argparse.Namespace) -> None:
+    from tag_train.release import folder_release_notes
+
+    print(folder_release_notes(args.folder))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="tag-train", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +88,10 @@ def main(argv: list[str] | None = None) -> None:
     regularisation.add_argument("--alpha", type=float, help="complementnb smoothing (default: 1)")
     training.add_argument("--seed", type=int, default=42)
     training.set_defaults(run=_train, parser=training)
+
+    notes = commands.add_parser("release-notes", help="print the Markdown notes of a model folder's release")
+    notes.add_argument("folder", type=Path, help="model folder with a tagging_config.json")
+    notes.set_defaults(run=_release_notes)
 
     args = parser.parse_args(argv)
     args.run(args)

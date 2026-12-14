@@ -16,7 +16,8 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 from tag_api.decision import ScoredTag, apply_rule, tag_scores
 
 INFERENCE_BATCH_SIZE = 32  # same as training in the notebook
-MODELS_RELEASE_URL = "https://github.com/lrondal/poc-nlp/releases/tag/v1.0.0"
+# Each model <name> is on its own release, model-<name>; deployed_models.txt lists those the Docker image includes
+MODELS_RELEASE_URL = "https://github.com/lrondal/poc-nlp/releases"
 
 
 def read_tagging_config(model_dir: Path) -> dict:

@@ -46,7 +46,17 @@ def load_choices(client) -> tuple[dict, ModelChoices] | None:
 
 def show_model_details(model: dict) -> None:
     st.markdown(f"**{model['description']}**")
-    st.markdown(f"Decision threshold: {model['threshold']:.2f}  \nKept tags: {model['kept_tags']}")
+    lines = [f"Decision threshold: {model['threshold']:.2f}", f"Kept tags: {model['kept_tags']}"]
+    lines += [
+        f"{label}: {value}"
+        for label, value in (
+            ("Data version", model.get("data_version")),
+            ("Trained on", (model.get("trained_at") or "")[:10]),  # the date part of the ISO 8601 timestamp
+            ("Algorithm", model.get("algo")),
+        )
+        if value
+    ]
+    st.markdown("  \n".join(lines))
     results = model.get("test_results")
     if not results:
         st.caption("No test metrics for this model.")

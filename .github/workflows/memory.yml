@@ -1,0 +1,25 @@
+# Render Free gives the API 512 MB of RAM: when the deployed models or the image change, build the image, start the API,
+# predict with each model and fail if its resident memory is above 400 MB (see scripts/check_memory.sh).
+name: memory
+
+on:
+  pull_request:
+    paths:
+      - deployed_models.txt
+      - Dockerfile
+      - scripts/download_models.py
+      - scripts/check_memory.sh
+      - .github/workflows/memory.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check-memory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure the API's memory with the models of deployed_models.txt
+        run: scripts/check_memory.sh
+        env:
+          MEMORY_LIMIT_MB: 400

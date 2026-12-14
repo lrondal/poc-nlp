@@ -1,20 +1,12 @@
 # One image for both services: the prediction API (default command) and the web interface
 # (run with the command given at the end of this file). Built and run the same way locally and on Render.
 
-# --- Stage 1: download the trained models from the GitHub release (not in the repository: too large) ---
+# --- Stage 1: download the deployed models, listed in deployed_models.txt, from their GitHub releases ---
+# (not in the repository: too large). Each model <name> comes from release model-<name>, asset <name>.zip.
+# The build fails if a listed model cannot be downloaded.
 FROM python:3.12-slim AS models
-ARG MODELS_URL=https://github.com/lrondal/poc-nlp/releases/download/v1.0.0/models.zip
-# Model folders to keep in the image, separated by spaces. The DL model needs ~1 GB of RAM:
-# on a 512 MB instance, keep only the ML model with --build-arg MODELS=tfidf_logreg_tag_predictor
-ARG MODELS="tfidf_logreg_tag_predictor distilbert_tag_predictor"
-RUN python - <<PY
-import io, shutil, urllib.request, zipfile
-from pathlib import Path
-zipfile.ZipFile(io.BytesIO(urllib.request.urlopen("${MODELS_URL}").read())).extractall("/tmp")
-Path("/models").mkdir()
-for name in "${MODELS}".split():
-    shutil.move(f"/tmp/models/{name}", f"/models/{name}")
-PY
+COPY deployed_models.txt scripts/download_models.py /tmp/
+RUN python /tmp/download_models.py /tmp/deployed_models.txt /models
 
 # --- Stage 2: the application ---
 FROM python:3.12-slim

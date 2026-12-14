@@ -63,9 +63,24 @@ class ModelChoices:
         return self.labels[name]
 
 
-def model_label(model: dict) -> str:
+SUMMARY_SEPARATOR = " · "
+
+
+def model_summary(model: dict) -> str:
+    """`micro-F1 0.532 · data v1 · 2026-12-08 · logreg` from a `GET /models` entry, missing fields left out."""
     micro_f1 = (model.get("test_results") or {}).get("micro_f1")
-    return model["name"] if micro_f1 is None else f"{model['name']} (micro-F1 {micro_f1:.3f})"
+    parts = [
+        None if micro_f1 is None else f"micro-F1 {micro_f1:.3f}",
+        model.get("data_version") and f"data {model['data_version']}",
+        model.get("trained_at") and model["trained_at"][:10],  # the date part of the ISO 8601 timestamp
+        model.get("algo"),
+    ]
+    return SUMMARY_SEPARATOR.join(part for part in parts if part)
+
+
+def model_label(model: dict) -> str:
+    summary = model_summary(model)
+    return f"{model['name']} ({summary})" if summary else model["name"]
 
 
 def model_choices(models_payload: dict) -> ModelChoices:

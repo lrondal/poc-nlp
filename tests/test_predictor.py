@@ -37,7 +37,7 @@ def test_apply_rule_without_thresholds_uses_the_default():
 @pytest.mark.parametrize(
     "loader, folder",
     [
-        (ML_MODEL_LOADER, DEFAULT_MODELS_DIR / "tfidf_logreg_tag_predictor"),
+        (ML_MODEL_LOADER, DEFAULT_MODELS_DIR / "tfidf_logreg-v1"),
         (DL_MODEL_LOADER, DEFAULT_MODELS_DIR / "distilbert_tag_predictor"),
     ],
     ids=["ml_model", "dl_model"],

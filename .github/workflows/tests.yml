@@ -1,0 +1,23 @@
+# Unit tests on every pull request and on every push to main.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+      # The tests that need a trained model folder (tests/test_predictor.py) are skipped: models/ is not in git.
+      - run: uv run pytest
