@@ -1,0 +1,2 @@
+# Keep the course dataset byte for byte (UTF-8 BOM, CRLF line endings).
+data/stackoverflow_questions.csv -text

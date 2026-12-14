@@ -235,3 +235,41 @@ redeploys both services.
 ## Data
 
 Stack Overflow content is licensed under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/) by Stack Exchange, Inc. and its contributors.
+
+## Dataset v2
+
+A bigger dataset for the next models, published once as the
+[`data-v2` release](https://github.com/lrondal/poc-nlp/releases/tag/data-v2) rather than committed. It merges three
+sources, in this priority order:
+
+| Source | Origin | Content |
+|---|---|---|
+| `v1` | [`data/stackoverflow_posts.csv`](data/stackoverflow_posts.csv) | 4,609 posts from around 2009 (the v1 dataset above) |
+| `course` | [`data/stackoverflow_questions.csv`](data/stackoverflow_questions.csv), provided by the course (on Moodle) | 4,000 questions from 2024-2025, 2 to 5 tags each, no post id |
+| `hf` | Hugging Face dataset [`mikex86/stackoverflow-posts`](https://huggingface.co/datasets/mikex86/stackoverflow-posts), shard `stackoverflow-posts-00057-of-00058.parquet`, revision `9e791fe8997879cf127e2a0b006bad3484bbda32` | 493,597 questions from September 2022 to January 2023, taken from the Stack Exchange data dump; licence CC BY-SA 4.0 (given for each post in `ContentLicense`) |
+
+Rebuild it with:
+
+```bash
+uv run tag-train prepare-data --out data-v2 [--size 50000] [--n-tags 200] [--seed 42]
+```
+
+The command downloads the Hugging Face shard (about 700 MB, cached by `huggingface_hub`), then:
+
+1. converts every source to the v1 schema plus a `source` column (`post_id, tag_name, tag_id, tag_position, title, source`),
+   one row per (post, tag). Course questions get the ids `-1` to `-4000`, which no real post id can clash with. A tag
+   keeps its v1 `tag_id`; other tags get new ids above the v1 ones;
+2. removes duplicate posts, by `post_id` and by title (lower case, whitespace collapsed), keeping the copy from the
+   higher-priority source;
+3. keeps every `v1` and `course` post and samples `hf` posts, with the seed, to reach `--size` posts;
+4. keeps the `--n-tags` tags carried by the most posts in `tags.json`, and drops the posts that carry none of them.
+   Their other tags stay in the files;
+5. splits the posts 80/20 into `train.csv` and `test.csv`, by post and within each source, so both files have the same
+   mix of old and recent questions;
+6. writes `manifest.json`: each source's origin, revision, licence, posts read, kept and dropped (with the reason), the
+   seed, the tag list and the posts and rows per file and per source.
+
+With the defaults, 43,519 posts remain (3,962 `v1`, 3,524 `course`, 36,033 `hf`): 34,815 in `train.csv` and 8,704 in
+`test.csv`. `--size` counts posts before the tag filter, which drops about 12% of them, mostly rare tags. The same seed
+gives the same files; only the date in `manifest.json` changes. The Hugging Face client and `pyarrow` are in the `dev`
+dependency group, so the Docker image does not install them.

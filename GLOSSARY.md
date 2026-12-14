@@ -20,10 +20,16 @@ _Avoid_: Label (when talking about the raw data), category, class
 The order in which a tag appears on a post. Carries no meaning of "main" or "primary" tag in this project.
 _Avoid_: Primary tag, main tag
 
+**Source**:
+Where a post of the v2 dataset comes from: `v1` (the original CSV), `course` (the course's CSV) or `hf` (the Hugging
+Face dump). When a post appears in several sources, the first in this order wins.
+_Avoid_: Dataset (for one source)
+
 ## Prediction
 
 **Kept tag**:
-A tag frequent enough in the dataset (at least 20 posts) to be predicted. Tags below the bar are ignored.
+A tag that a model predicts. In v1: a tag on at least 20 posts. In v2: one of the most frequent tags listed in
+`tags.json`. Other tags are ignored.
 _Avoid_: Class, target
 
 **Label set**:
