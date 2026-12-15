@@ -362,8 +362,7 @@ The job (a few minutes with the defaults):
 2. publishes the model as release `model-<name>` with `<name>.zip` (`scripts/publish_model.sh`); the notes give its
    test metrics, data version and every input. There is **no quality gate**: the model is published whatever its score;
 3. builds the image with the deployed models plus the new one and measures the API's memory
-   (`scripts/check_memory.sh`). It runs here because a PR opened by the workflow triggers no workflow, neither
-   `memory.yml` nor `tests.yml`;
+   (`scripts/check_memory.sh`), so that the PR already gives the measurement;
 4. pushes branch `deploy/<name>`, which adds `<name>` to `deployed_models.txt`, and opens a PR. Its description and
    the job's summary compare the new model's test metrics with the deployed models', give the memory measurement
    against the limit and link the run and the release.
@@ -371,6 +370,12 @@ The job (a few minutes with the defaults):
 If the memory is above the limit, the release is still published and the PR still opened, but its title starts with
 `[OVER MEMORY LIMIT]` (`[MEMORY CHECK FAILED]` when nothing could be measured) and the job fails: do not merge it as
 is, for example undeploy another model in the same PR first.
+
+**Checks on the deploy PR.** The PR is opened by `github-actions[bot]`, so GitHub waits for a maintainer's approval
+before running `tests.yml` and `memory.yml` on it: click *Approve and run workflows* on the PR page. Do it before
+merging when another model was deployed after the training run, since the run's memory measurement did not include
+it. Runs left waiting are marked as failed when the PR is merged or closed; they hold no log and can be deleted
+(`gh run delete <id>`).
 
 **Deploying or undeploying.** Merging the PR into `main` redeploys Render: the API lists the new model and the web
 interface shows it with its data version and metrics. Closing the PR leaves the model on its release only. To undeploy

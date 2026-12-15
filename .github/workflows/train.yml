@@ -3,8 +3,9 @@
 #
 # No quality gate: the model is always published. When the memory check fails, the PR is still opened, with its title
 # prefixed [OVER MEMORY LIMIT] (or [MEMORY CHECK FAILED] when nothing could be measured), and the job fails.
-# The memory check runs here because PRs opened with GITHUB_TOKEN trigger no workflow (neither memory.yml nor
-# tests.yml). The deploy PR always targets main, whatever branch the workflow is started from.
+# The memory check runs here so that the PR already gives the measurement: on a PR opened by github-actions[bot],
+# memory.yml and tests.yml wait for a maintainer's approval. The deploy PR always targets main, whatever branch the
+# workflow is started from.
 # Needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
 name: train
 
